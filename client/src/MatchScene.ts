@@ -123,7 +123,6 @@ export class MatchScene extends WorldScene {
     switch (event.type) {
       case 'pech':
         if (event.a !== me && event.b !== me) break;
-        this.shouts.play('dheel');
         buzz(40);
         break;
       case 'cut': {
