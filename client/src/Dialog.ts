@@ -55,7 +55,7 @@ export function resultDialog(
 
   const ranked = [...state.players].sort((a, b) => b.cuts - a.cuts);
   const height = ranked.length * 130 + 30;
-  const rows = scene.add.container(WORLD_WIDTH / 2, 900, panel(scene, 916, height, COLORS.white, 56));
+  const rows = scene.add.container(WORLD_WIDTH / 2, 680 + height / 2, panel(scene, 916, height, COLORS.white, 56));
   ranked.forEach((player, i) => {
     const y = -height / 2 + 80 + i * 130;
     rows.add([

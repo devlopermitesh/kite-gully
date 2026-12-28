@@ -34,6 +34,20 @@ export const RIVAL_ANCHOR = { x: WORLD_WIDTH - PLAYER_ANCHOR.x, y: PLAYER_ANCHOR
 export const LEFT_SEAT = { anchor: PLAYER_ANCHOR, spin: 1 } as const;
 export const RIGHT_SEAT = { anchor: RIVAL_ANCHOR, spin: -1 } as const;
 
+/**
+ * Seats fill in this order, so a 1v1 uses the first two. Teammates stand close
+ * enough that everyone sees their own string come off the reel in the art.
+ */
+export const SEATS = [
+  { team: 'A', ...LEFT_SEAT },
+  { team: 'B', ...RIGHT_SEAT },
+  { team: 'A', spin: 1, anchor: { x: 270, y: PLAYER_ANCHOR.y } },
+  { team: 'B', spin: -1, anchor: { x: WORLD_WIDTH - 270, y: PLAYER_ANCHOR.y } },
+] as const;
+
+/** Players in a match: 1v1 or 2v2. */
+export type MatchSize = 2 | 4;
+
 export const NET = {
   /** Simulation steps between snapshots: 60 Hz / 3 = 20 Hz. */
   stepsPerSnapshot: 3,

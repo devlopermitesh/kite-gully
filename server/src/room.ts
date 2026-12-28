@@ -1,26 +1,28 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import type { Socket } from 'socket.io';
 import {
-  createBot, createMatch, EMOTE_GAP, makeProfile, NET, packPlayer, LEFT_SEAT, RIGHT_SEAT, SIM_DT, stepBot, stepMatch,
+  createBot, createMatch, EMOTE_GAP, makeBotProfile, makeProfile, NET, packPlayer, SEATS, SIM_DT,
+  stepBot, stepMatch,
 } from '@kite-gully/shared';
 import type {
-  BotState, ClientToServerEvents, KiteInput, MatchEvent, MatchState, MatchStart, PlayerSetup, Profile, RoomView,
-  ServerToClientEvents, Snapshot,
+  BotState, ClientToServerEvents, KiteInput, MatchEvent, MatchSize, MatchStart, MatchState,
+  PlayerSetup, Profile, RoomView, ServerToClientEvents, Snapshot,
 } from '@kite-gully/shared';
 
 export type GameSocket = Socket<ClientToServerEvents, ServerToClientEvents>;
 
-const SEATS: readonly PlayerSetup[] = [
-  { id: 'p1', team: 'A', ...LEFT_SEAT },
-  { id: 'p2', team: 'B', ...RIGHT_SEAT },
-];
-/** A stand-in should keep the match alive, not win it. */
-const STAND_IN_SKILL = 0.3;
+/** Bots should keep the match alive, not win it. */
+const BOT_SKILL = 0.3;
 /** After a stall, skip time rather than racing to catch up. */
 const MAX_CATCH_UP = 0.25;
 
 export interface Member {
-  readonly setup: PlayerSetup;
+  /** Stays the same when the player changes seat. */
+  readonly id: string;
+  /** Position in SEATS. */
+  seat: number;
+  /** Added in the lobby to fill a seat, rather than standing in for a player. */
+  readonly isBot: boolean;
   readonly profile: Profile;
   readonly token: string;
   socket: GameSocket | null;
@@ -28,13 +30,22 @@ export interface Member {
   hold: boolean;
   ack: number;
   ackAge: number;
-  /** Set while a bot is flying for a player who dropped out. */
+  /** Set while a bot is flying this kite. */
   bot: BotState | null;
   graceTimer: NodeJS.Timeout | null;
   lastEmote: number;
 }
 
+const newBot = () => createBot(randomInt(2 ** 32), BOT_SKILL);
+
+function setupOf({ id, seat }: Member): PlayerSetup {
+  const place = SEATS[seat];
+  if (!place) throw new Error(`No seat ${seat}`);
+  return { id, ...place };
+}
+
 export interface RoomOptions {
+  size: MatchSize;
   graceSeconds: number;
   matchSeconds?: number | undefined;
   onEmpty: (room: Room) => void;
@@ -61,8 +72,9 @@ export class Room {
     return this.match !== null;
   }
 
+  /** Bots don't count: they make way for friends. */
   get full(): boolean {
-    return this.members.length >= SEATS.length;
+    return this.members.filter((m) => !m.isBot).length >= this.options.size;
   }
 
   sockets(): GameSocket[] {
@@ -73,31 +85,79 @@ export class Room {
     return {
       code: this.code,
       phase: this.playing ? 'playing' : 'lobby',
+      size: this.options.size,
       players: this.members.map((m) => ({
-        id: m.setup.id,
+        id: m.id,
         ...m.profile,
-        team: m.setup.team,
+        seat: m.seat,
+        team: setupOf(m).team,
+        bot: m.isBot,
         ready: m.ready,
-        connected: m.socket !== null,
+        connected: m.isBot || m.socket !== null,
       })),
     };
   }
 
   /** Seats a new player. The caller checks `full` and `playing` first. */
   add(socket: GameSocket, wanted: Profile | null): Member {
-    const setup = SEATS.find((seat) => !this.members.some((m) => m.setup.id === seat.id));
-    if (!setup) throw new Error('Room is full');
+    let seat = this.freeSeat();
+    if (seat < 0) {
+      const bot = this.members.find((m) => m.isBot);
+      if (!bot) throw new Error('Room is full');
+      this.members = this.members.filter((m) => m !== bot);
+      seat = bot.seat;
+    }
     // Two friends can roll the same nickname; the second gets a new one.
     let profile = wanted ?? makeProfile();
     while (this.members.some((m) => m.profile.name === profile.name)) {
       profile = { ...profile, name: makeProfile().name };
     }
+    return this.seat(seat, profile, socket);
+  }
+
+  /** Moves a player to an empty seat. They have to get ready again. */
+  move(member: Member, seat: number): void {
+    if (this.playing || !this.isFree(seat)) return;
+    member.seat = seat;
+    member.ready = false;
+    this.sort();
+    this.announce();
+  }
+
+  setBot(seat: number, on: boolean): void {
+    if (this.playing) return;
+    if (on) {
+      if (!this.isFree(seat)) return;
+      this.seat(seat, makeBotProfile(this.members.map((m) => m.profile)), null);
+    } else {
+      this.members = this.members.filter((m) => !(m.isBot && m.seat === seat));
+    }
+    this.startIfReady();
+  }
+
+  private isFree(seat: number): boolean {
+    return seat < this.options.size && !this.members.some((m) => m.seat === seat);
+  }
+
+  private freeSeat(): number {
+    return SEATS.findIndex((_, seat) => this.isFree(seat));
+  }
+
+  private sort(): void {
+    this.members.sort((a, b) => a.seat - b.seat);
+  }
+
+  /** Without a socket, the new member is a bot. */
+  private seat(seat: number, profile: Profile, socket: GameSocket | null): Member {
+    const ids = SEATS.map((_, i) => `p${i + 1}`);
     const member: Member = {
-      setup,
+      id: ids.find((id) => !this.members.some((m) => m.id === id)) ?? '',
+      seat,
+      isBot: socket === null,
       profile,
       token: randomBytes(16).toString('hex'),
       socket,
-      ready: false,
+      ready: socket === null,
       hold: false,
       ack: 0,
       ackAge: 0,
@@ -106,7 +166,7 @@ export class Room {
       lastEmote: 0,
     };
     this.members.push(member);
-    this.members.sort((a, b) => a.setup.id.localeCompare(b.setup.id));
+    this.sort();
     return member;
   }
 
@@ -136,7 +196,12 @@ export class Room {
   setReady(member: Member, ready: boolean): void {
     if (this.playing) return;
     member.ready = ready;
-    if (this.full && this.members.every((m) => m.ready && m.socket)) this.start();
+    this.startIfReady();
+  }
+
+  private startIfReady(): void {
+    const complete = this.members.length === this.options.size;
+    if (complete && this.members.every((m) => m.isBot || (m.ready && m.socket))) this.start();
     else this.announce();
   }
 
@@ -151,7 +216,7 @@ export class Room {
     const now = Date.now();
     if (now - member.lastEmote < EMOTE_GAP * 1000) return;
     member.lastEmote = now;
-    for (const { socket } of this.members) socket?.emit('emote', { from: member.setup.id, emote });
+    for (const { socket } of this.members) socket?.emit('emote', { from: member.id, emote });
   }
 
   /** The connection dropped; the seat is kept for a while. */
@@ -181,12 +246,12 @@ export class Room {
   private expire(member: Member): void {
     member.graceTimer = null;
     if (this.playing) {
-      member.bot = createBot(randomInt(2 ** 32), STAND_IN_SKILL);
+      member.bot = newBot();
     } else {
       this.members = this.members.filter((m) => m !== member);
     }
     // Nobody is here and nobody still has time to come back.
-    if (this.members.every((m) => !m.socket && !m.graceTimer)) {
+    if (this.members.every((m) => m.isBot || (!m.socket && !m.graceTimer))) {
       this.close();
       this.options.onEmpty(this);
       return;
@@ -206,12 +271,13 @@ export class Room {
   }
 
   private start(): void {
-    this.match = createMatch(this.members.map((m) => m.setup), this.options.matchSeconds);
+    this.match = createMatch(this.members.map(setupOf), this.options.matchSeconds);
     this.events = [];
     this.owed = 0;
     this.sinceSnapshot = 0;
     for (const member of this.members) {
-      member.ready = false;
+      member.ready = member.isBot;
+      member.bot = member.isBot ? newBot() : null;
       this.resetInput(member);
     }
     this.announce();
@@ -243,8 +309,8 @@ export class Room {
   private step(match: MatchState): MatchState {
     const inputs: Record<string, KiteInput> = {};
     for (const member of this.members) {
-      if (member.bot) member.bot = stepBot(member.bot, member.setup.id, match);
-      inputs[member.setup.id] = { hold: member.bot?.hold ?? member.hold };
+      if (member.bot) member.bot = stepBot(member.bot, member.id, match);
+      inputs[member.id] = { hold: member.bot?.hold ?? member.hold };
       member.ackAge++;
     }
     const { state, events } = stepMatch(match, inputs);
@@ -274,15 +340,15 @@ export class Room {
     this.stopLoop();
     this.broadcast('matchEnd', match);
     this.match = null;
-    // Seats held by bots open up again for the next round.
-    this.members = this.members.filter((m) => !m.bot);
+    // Players who never came back give up their seats.
+    this.members = this.members.filter((m) => m.isBot || !m.bot);
     this.announce();
   }
 
   private startFor(member: Member, match: MatchState): MatchStart {
     return {
-      you: member.setup.id,
-      players: this.members.map((m) => ({ ...m.setup, ...m.profile })),
+      you: member.id,
+      players: this.members.map((m) => ({ ...setupOf(m), ...m.profile })),
       snapshot: {
         players: match.players.map(packPlayer),
         pechs: match.pechs,

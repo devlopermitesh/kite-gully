@@ -24,8 +24,8 @@ after(async () => {
   await server.close();
 });
 
-async function connect(address = '10.0.0.1'): Promise<Client> {
-  const client: Client = io(`http://127.0.0.1:${server.port}`, {
+async function connect(address = '10.0.0.1', port = server.port): Promise<Client> {
+  const client: Client = io(`http://127.0.0.1:${port}`, {
     transports: ['websocket'], forceNew: true, reconnection: false,
     extraHeaders: { 'x-real-ip': address },
   });
@@ -60,7 +60,7 @@ function joined(reply: JoinReply): Joined {
 async function pair() {
   const a = await connect();
   const b = await connect();
-  const host = joined(await a.emitWithAck('createRoom', { profile: makeProfile() }));
+  const host = joined(await a.emitWithAck('createRoom', { profile: makeProfile(), size: 2 }));
   const guest = joined(await b.emitWithAck('joinRoom', { code: host.room.code, profile: makeProfile() }));
   return { a, b, host, guest, code: host.room.code };
 }
@@ -95,7 +95,7 @@ test('a full room, an unknown code and malformed requests are refused', async ()
   }
   const raw = c as unknown as { emit: (event: string, ...args: unknown[]) => void };
   // None of these may crash the server or reach a room.
-  for (const event of ['createRoom', 'joinRoom', 'rejoinRoom', 'leaveRoom', 'ready', 'input', 'emote']) {
+  for (const event of ['createRoom', 'joinRoom', 'rejoinRoom', 'leaveRoom', 'ready', 'input', 'emote', 'takeSeat', 'setBot']) {
     raw.emit(event, { hold: 'yes', ready: 1 });
     raw.emit(event);
   }
@@ -107,7 +107,7 @@ test('profiles are shared, but typed names never are', async () => {
   const a = await connect('10.0.0.5');
   const b = await connect('10.0.0.5');
   const mine = { name: 'TurboPatang27', flyer: 3, kite: 'tiger' as const };
-  const host = joined(await a.emitWithAck('createRoom', { profile: mine }));
+  const host = joined(await a.emitWithAck('createRoom', { profile: mine, size: 2 }));
   const [listed] = host.room.players;
   assert.deepEqual([listed?.name, listed?.flyer, listed?.kite], ['TurboPatang27', 3, 'tiger']);
   const { code } = host.room;
@@ -204,7 +204,7 @@ test('a dropped player can return to the same kite', async () => {
   assert.equal((await wrong.emitWithAck('rejoinRoom', { code, token: '0'.repeat(32) })).ok, false);
 });
 
-test('a bot takes over after the grace period and the match still finishes', async () => {
+test('a dropped player waits out the grace period and the match still finishes', async () => {
   const { a, b } = await startMatch();
   b.disconnect();
   const holds: { at: number; hold: boolean }[] = [];
@@ -213,8 +213,73 @@ test('a bot takes over after the grace period and the match still finishes', asy
   const closing = next<RoomView>(a, 'room', (r) => r.phase === 'lobby');
   await next<Snapshot>(a, 'matchEnd');
   assert.ok(holds.filter((h) => h.at < 300).every((h) => !h.hold), 'nobody flies during the wait');
-  assert.ok(holds.some((h) => h.at > 400 && h.hold), 'then the bot does');
   assert.equal((await closing).players.length, 1);
+});
+
+test('two friends can team up against bots', async () => {
+  const [a, b, c] = await Promise.all([connect('10.0.0.7'), connect('10.0.0.7'), connect('10.0.0.7')]);
+  const host = joined(await a.emitWithAck('createRoom', { profile: makeProfile(), size: 4 }));
+  const { code } = host.room;
+  const guest = joined(await b.emitWithAck('joinRoom', { code, profile: makeProfile() }));
+  assert.deepEqual(guest.room.players.map((p) => p.team), ['A', 'B']);
+
+  // Seats that are taken or don't exist are ignored.
+  b.emit('takeSeat', { seat: 0 });
+  b.emit('takeSeat', { seat: 9 });
+  const together = next<RoomView>(a, 'room', (r) => r.players.every((p) => p.team === 'A'));
+  b.emit('takeSeat', { seat: 2 });
+  assert.equal((await together).players[1]?.id, guest.you, 'a move keeps the player id');
+
+  const filled = next<RoomView>(a, 'room', (r) => r.players.length === 4);
+  a.emit('setBot', { seat: 1, on: true });
+  a.emit('setBot', { seat: 3, on: true });
+  a.emit('setBot', { seat: 0, on: true });
+  assert.deepEqual((await filled).players.map((p) => p.bot), [false, true, false, true]);
+
+  // A third friend takes over a bot's seat, and gives it back by leaving.
+  const third = joined(await c.emitWithAck('joinRoom', { code, profile: makeProfile() }));
+  assert.equal(third.room.players.filter((p) => p.bot).length, 1);
+  const left = next<RoomView>(a, 'room', (r) => r.players.length === 3);
+  c.emit('leaveRoom');
+  const gap = [0, 1, 2, 3].find((s) => third.room.players[s]?.id === third.you) ?? 0;
+  await left;
+  a.emit('setBot', { seat: gap, on: true });
+
+  const starts = Promise.all([next<MatchStart>(a, 'matchStart'), next<MatchStart>(b, 'matchStart')]);
+  a.emit('ready', { ready: true });
+  b.emit('ready', { ready: true });
+  const [start] = await starts;
+  assert.deepEqual(start?.players.map((p) => p.team), ['A', 'B', 'A', 'B']);
+  const lobby = next<RoomView>(a, 'room', (r) => r.phase === 'lobby');
+  await next<Snapshot>(a, 'matchEnd');
+  assert.equal((await lobby).players.length, 4, 'bots stay for the next round');
+});
+
+test('bots fly their own kites, and the kite of a player who dropped out', { timeout: 50_000 }, async () => {
+  // Beginner bots can take several seconds to make their first pull.
+  const longer = await startServer({ port: 0, graceSeconds: 0.4, matchSeconds: 60 });
+  try {
+    const a = await connect('10.0.0.8', longer.port);
+    const b = await connect('10.0.0.8', longer.port);
+    const { code } = joined(await a.emitWithAck('createRoom', { profile: makeProfile(), size: 4 })).room;
+    joined(await b.emitWithAck('joinRoom', { code, profile: makeProfile() }));
+    const held = new Set<string>();
+    const all = new Promise<void>((resolve) => {
+      a.on('state', (s) => {
+        for (const p of s.players) if (p.hold) held.add(p.id);
+        if (held.size === 3) resolve();
+      });
+    });
+    for (const seat of [2, 3]) a.emit('setBot', { seat, on: true });
+    const started = next<MatchStart>(a, 'matchStart');
+    b.emit('ready', { ready: true });
+    a.emit('ready', { ready: true });
+    await started;
+    b.disconnect();
+    await all;
+  } finally {
+    await longer.close();
+  }
 });
 
 test('rooms disappear once everyone has gone', async () => {

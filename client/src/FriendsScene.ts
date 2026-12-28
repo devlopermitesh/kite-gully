@@ -44,8 +44,10 @@ export class FriendsScene extends WorldScene {
       this.add.container(CENTRE, 260, panel(this, 916, 370, COLORS.white, 56)),
       title(this, 'CREATE ROOM', 62).setPosition(CENTRE, 145),
       label(this, 'Make a room and share the code', 40).setPosition(CENTRE, 222),
-      button(this, 836, 'CREATE', COLORS.orange, () => this.go(() => session.create()))
-        .setPosition(CENTRE, 345),
+      button(this, 404, '1 VS 1', COLORS.orange, () => this.go(() => session.create(2)))
+        .setPosition(CENTRE - 216, 345),
+      button(this, 404, '2 VS 2', COLORS.orange, () => this.go(() => session.create(4)))
+        .setPosition(CENTRE + 216, 345),
       this.add.container(CENTRE, 1120, panel(this, 916, 1190, COLORS.white, 56)),
       title(this, 'JOIN ROOM', 62).setPosition(CENTRE, 590),
       button(this, 836, 'JOIN', COLORS.teal, () => this.join()).setPosition(CENTRE, 1605),

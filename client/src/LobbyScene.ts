@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { WORLD_WIDTH } from '@kite-gully/shared';
-import type { RoomPlayer, Team } from '@kite-gully/shared';
+import type { MatchSize, RoomPlayer, Team } from '@kite-gully/shared';
 import { EmoteBubbles, emotePad } from './emotes.ts';
 import { session, SessionEvent } from './session.ts';
 import { COLORS, TEAM_COLOR } from './theme.ts';
@@ -9,9 +9,16 @@ import { WorldScene } from './WorldScene.ts';
 
 const CENTRE = WORLD_WIDTH / 2;
 const TEAMS: readonly Team[] = ['A', 'B'];
-const teamY = (team: Team) => 510 + TEAMS.indexOf(team) * 440;
+const ROW = 132;
 
-/** Shows the code and who is here, and starts once both players are ready. */
+/** Where a team's panel starts, and where each seat's row is centred. */
+const teamHeight = (size: MatchSize) => 112 + (size / 2) * ROW;
+const teamTop = (team: Team, size: MatchSize) =>
+  300 + TEAMS.indexOf(team) * (teamHeight(size) + 74);
+const seatY = (seat: number, size: MatchSize) =>
+  teamTop(TEAMS[seat % 2] ?? 'A', size) + 92 + (Math.floor(seat / 2) + 0.5) * ROW;
+
+/** Shows the code and who is here, and starts once every seat is ready. */
 export class LobbyScene extends WorldScene {
   private content!: Phaser.GameObjects.Container;
 
@@ -29,10 +36,10 @@ export class LobbyScene extends WorldScene {
     // Kept out of the refreshed part, so bubbles outlast a change in the room.
     const talk = this.add.container();
     this.world.add([this.content, talk]);
-    talk.add(emotePad(this, 2, (emote) => session.emote(emote)).setPosition(CENTRE, 1290));
+    talk.add(emotePad(this, 2, (emote) => session.emote(emote)).setPosition(CENTRE, 1360));
     new EmoteBubbles(this, talk, (id) => {
-      const team = session.room?.players.find((p) => p.id === id)?.team ?? 'A';
-      return { x: 690, y: teamY(team) - 98 };
+      const seat = session.room?.players.find((p) => p.id === id)?.seat ?? 0;
+      return { x: 690, y: seatY(seat, session.room?.size ?? 2) };
     }).listen();
 
     const lost = () => this.scene.start('Home', { notice: 'That room has closed' });
@@ -72,40 +79,62 @@ export class LobbyScene extends WorldScene {
       copied.root.setPosition(790, 170),
     ]);
 
-    TEAMS.forEach((team) => {
-      const player = room.players.find((p) => p.team === team);
-      this.addTeam(team, player);
-    });
-    const versus = new Pill(this, 150, 76, COLORS.yellow, 'VS');
-    this.content.add(versus.root.setPosition(CENTRE, 730));
+    const { size, players } = room;
+    for (const team of TEAMS) {
+      const height = teamHeight(size);
+      const top = teamTop(team, size);
+      const here = players.filter((p) => p.team === team).length;
+      this.content.add([
+        this.add.container(CENTRE, top + height / 2, panel(this, 916, height, TEAM_COLOR[team], 56)),
+        label(this, `TEAM ${team}`, 48).setOrigin(0, 0.5).setPosition(90, top + 50),
+        label(this, `${here} / ${size / 2}`, 38).setOrigin(1, 0.5).setPosition(910, top + 50),
+      ]);
+    }
+    for (let seat = 0; seat < size; seat++) {
+      this.addSeat(seat, size, players.find((p) => p.seat === seat));
+    }
+    const versus = new Pill(this, 150, 72, COLORS.yellow, 'VS');
+    this.content.add(versus.root.setPosition(CENTRE, teamTop('B', size) - 34));
 
-    const ready = room.players.find((p) => p.id === session.you)?.ready ?? false;
-    const waiting = room.players.length < 2;
-    const status = new Pill(this, 860, 76, COLORS.white,
-      waiting ? 'Tell your friend the code' : ready ? 'Waiting for your friend...' : 'Tap ready to play');
+    const ready = players.find((p) => p.id === session.you)?.ready ?? false;
+    const status = players.length < size
+      ? size === 2 ? 'Tell your friend the code' : 'Share the code, or add bots'
+      : ready ? 'Waiting for the others...' : 'Tap ready to play';
     this.content.add([
-      status.root.setPosition(CENTRE, 1610),
+      new Pill(this, 860, 76, COLORS.white, status).root.setPosition(CENTRE, 1610),
       button(this, 916, ready ? 'NOT READY' : 'READY', ready ? COLORS.navy : COLORS.orange,
         () => session.ready(!ready)).setPosition(CENTRE, 1780),
     ]);
   }
 
-  private addTeam(team: Team, player: RoomPlayer | undefined): void {
-    const y = teamY(team);
+  private addSeat(seat: number, size: MatchSize, player: RoomPlayer | undefined): void {
+    const y = seatY(seat, size);
     const you = player?.id === session.you ? ' (you)' : '';
-    const state = !player ? '' : !player.connected ? 'Away' : player.ready ? 'Ready' : 'Not ready';
-    const name = label(this, player ? player.name + you : 'Waiting for friend...', 42)
-      .setOrigin(0, 0.5).setPosition(player ? 225 : 125, y + 45);
+    const name = label(this, player ? player.name + you : 'Waiting...', 40)
+      .setOrigin(0, 0.5).setPosition(player ? 205 : 120, y);
     // Leave room for the state on the right.
-    name.setScale(Math.min(1, 440 / name.width));
+    name.setScale(Math.min(1, 450 / name.width));
     this.content.add([
-      this.add.container(CENTRE, y, panel(this, 916, 330, TEAM_COLOR[team], 56)),
-      label(this, `TEAM ${team}`, 52).setOrigin(0, 0.5).setPosition(90, y - 95),
-      this.add.rectangle(CENTRE, y + 45, 836, 150, player ? COLORS.white : COLORS.softBlue)
+      this.add.rectangle(CENTRE, y, 836, 116, player ? COLORS.white : COLORS.softBlue)
         .setRounded(56).setStrokeStyle(5, COLORS.ink),
       name,
-      label(this, state, 38).setOrigin(1, 0.5).setPosition(875, y + 45),
     ]);
-    if (player) this.content.add(avatar(this, player.flyer, 120).setPosition(155, y + 45));
+    if (player) this.content.add(avatar(this, player.flyer, 96).setPosition(145, y));
+
+    if (player?.bot) {
+      this.addAction('REMOVE', 215, 795, y, () => session.setBot(seat, false));
+    } else if (player) {
+      const state = !player.connected ? 'Away' : player.ready ? 'Ready' : 'Not ready';
+      this.content.add(label(this, state, 38).setOrigin(1, 0.5).setPosition(880, y));
+    } else if (size > 2) {
+      this.addAction('SIT HERE', 230, 540, y, () => session.takeSeat(seat));
+      this.addAction('ADD BOT', 230, 786, y, () => session.setBot(seat, true));
+    }
+  }
+
+  private addAction(text: string, width: number, x: number, y: number, onTap: () => void): void {
+    const pill = new Pill(this, width, 78, COLORS.yellow, text);
+    pill.onTap(onTap);
+    this.content.add(pill.root.setPosition(x, y));
   }
 }

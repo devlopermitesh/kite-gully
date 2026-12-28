@@ -44,6 +44,7 @@ shared/   types, constants, movement and pech rules
 - **Pech:** happens when two strings cross, never when kites touch. Hold/release timing decides the cut.
 - **DOR:** string strength. It wears down in a pech, mends slowly outside one, and at 0 the kite is cut. A fresh pull bites hard then fades; a real pause restores it.
 - A higher score gives a small string-strength bonus, but a skilled lower-score player must still be able to win. *(1% per cut, 4% at most.)*
+- 2v2: four seats, two per team, in `SEATS`. Teammates' strings never tangle. Bots can fill empty seats in a 2v2 lobby, and a friend who joins takes a bot's seat.
 - Round length: 3 minutes. A cut player respawns after 3 seconds. The team with more cuts wins.
 
 ## 6. Architecture
@@ -52,7 +53,7 @@ shared/   types, constants, movement and pech rules
 - Clients interpolate other kites and predict their own.
 - Fixed world size of 1000 × 1600, scaled to each screen.
 - On disconnect, wait 10 seconds, then replace the player with a bot.
-- Events: `createRoom`, `joinRoom`, `ready`, `matchStart`, `input`, `state`, `matchEnd`, plus `emote` (a number from the preset list), `room` (lobby updates), `rejoinRoom` and `leaveRoom`. Types are in `shared/src/protocol.ts`.
+- Events: `createRoom`, `joinRoom`, `ready`, `matchStart`, `input`, `state`, `matchEnd`, plus `emote` (a number from the preset list), `room` (lobby updates), `takeSeat`, `setBot`, `rejoinRoom` and `leaveRoom`. Types are in `shared/src/protocol.ts`.
 
 ## 7. Child safety (mandatory)
 - No free text or voice chat; preset emotes only.

@@ -18,11 +18,14 @@ import { WorldScene } from './WorldScene.ts';
 /** Above 2x the extra pixels cost budget phones more than they show. */
 const MAX_PIXEL_RATIO = 2;
 
+/** Lowered while playing if the phone can't keep up. */
+let pixelRatio = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO);
+const SLOW_FPS = 45;
+
 function screenSize(): { width: number; height: number } {
-  const ratio = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO);
   return {
-    width: Math.max(1, Math.round(window.innerWidth * ratio)),
-    height: Math.max(1, Math.round(window.innerHeight * ratio)),
+    width: Math.max(1, Math.round(window.innerWidth * pixelRatio)),
+    height: Math.max(1, Math.round(window.innerHeight * pixelRatio)),
   };
 }
 
@@ -55,7 +58,20 @@ window.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') goBack();
 });
 
-window.addEventListener('resize', () => {
+function fitWindow(): void {
   const { width, height } = screenSize();
   game.scale.setGameSize(width, height);
-});
+}
+window.addEventListener('resize', fitWindow);
+
+// Smooth beats sharp: after six slow seconds of a match, draw fewer pixels.
+let slowChecks = 0;
+setInterval(() => {
+  const struggling = game.scene.isActive('Match') && !document.hidden
+    && game.loop.actualFps < SLOW_FPS;
+  slowChecks = struggling ? slowChecks + 1 : 0;
+  if (slowChecks < 3 || pixelRatio <= 1) return;
+  slowChecks = 0;
+  pixelRatio = Math.max(1, pixelRatio - 0.5);
+  fitWindow();
+}, 2000);

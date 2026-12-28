@@ -16,6 +16,8 @@ export interface KiteLook {
   kite: KiteId;
   name: string;
   color: number;
+  /** Teammates' strings can't tangle with ours, so they stay in the background. */
+  faint?: boolean;
 }
 
 /** Draws one kite, its ribbons and its string, all in world units. */
@@ -25,6 +27,7 @@ export class KiteView {
   private readonly lines: Phaser.GameObjects.Graphics;
   private readonly sprite: Phaser.GameObjects.Image;
   private readonly label: Pill;
+  private readonly stringAlpha: number;
   private ribbon: Vec2[] = [];
   private slack = 0;
   private drift: { x: number; y: number; heading: number; age: number } | null = null;
@@ -36,6 +39,7 @@ export class KiteView {
     this.labelWidth = look.name.length * 20 + 90;
     this.label = new Pill(scene, this.labelWidth, 56, look.color);
     this.name = look.name;
+    this.stringAlpha = look.faint ? 0.35 : 1;
     world.add([this.lines, this.sprite, this.label.root]);
   }
 
@@ -101,7 +105,7 @@ export class KiteView {
       ),
       new Phaser.Math.Vector2(kite.x, kite.y),
     );
-    this.lines.lineStyle(5, COLORS.ink).strokePoints(curve.getPoints(24));
+    this.lines.lineStyle(5, COLORS.ink, this.stringAlpha).strokePoints(curve.getPoints(24));
   }
 
   /** Each point trails the one before it and droops a little. */

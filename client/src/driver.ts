@@ -1,7 +1,10 @@
 import {
-  createBot, createMatch, FLYER_COUNT, LEFT_SEAT, RIGHT_SEAT, SIM_DT, stepBot, stepMatch, wrapAngle,
+  createBot, createMatch, isFlying, makeBotProfile, SEATS, SIM_DT, stepBot, stepMatch,
+  wrapAngle,
 } from '@kite-gully/shared';
-import type { BotState, KiteState, MatchEvent, MatchState, Profile } from '@kite-gully/shared';
+import type {
+  BotState, KiteInput, KiteState, MatchEvent, MatchSize, MatchState, PlayerSetup, Profile,
+} from '@kite-gully/shared';
 
 /** Where to draw a kite right now, between simulation steps. */
 export interface KitePose {
@@ -33,32 +36,31 @@ export function blend(from: KiteState, to: KiteState, t: number): KitePose {
 }
 
 const ME = 'me';
-const BOT = 'bot';
 /** Practice should be winnable for a new player. */
 const BOT_SKILL = 0.3;
 
-/** An offline round against a bot. */
+/** An offline round with bots in every other seat. */
 export class PracticeMatch implements MatchDriver {
   readonly me = ME;
   readonly profiles: Readonly<Record<string, Profile>>;
   readonly online = false;
-  state = createMatch([
-    { id: ME, team: 'A', ...LEFT_SEAT },
-    { id: BOT, team: 'B', ...RIGHT_SEAT },
-  ]);
-  private previous = this.state;
-  private bot: BotState = createBot(Date.now(), BOT_SKILL);
+  state: MatchState;
+  private previous: MatchState;
+  private readonly bots = new Map<string, BotState>();
   private owed = 0;
 
-  constructor(profile: Profile) {
-    this.profiles = {
-      [ME]: { ...profile, name: 'You' },
-      [BOT]: {
-        name: 'Bijli Bot',
-        flyer: (profile.flyer + 3) % FLYER_COUNT,
-        kite: profile.kite === 'peacock' ? 'tiger' : 'peacock',
-      },
-    };
+  constructor(profile: Profile, size: MatchSize) {
+    const profiles: Record<string, Profile> = { [ME]: { ...profile, name: 'You' } };
+    const setups = SEATS.slice(0, size).map((seat, i): PlayerSetup => {
+      if (i === 0) return { id: ME, ...seat };
+      const id = `bot${i}`;
+      profiles[id] = makeBotProfile(Object.values(profiles));
+      this.bots.set(id, createBot(Date.now() + i * 7919, BOT_SKILL));
+      return { id, ...seat };
+    });
+    this.profiles = profiles;
+    this.state = createMatch(setups);
+    this.previous = this.state;
   }
 
   advance(dt: number, hold: boolean): MatchEvent[] {
@@ -66,12 +68,14 @@ export class PracticeMatch implements MatchDriver {
     this.owed += dt;
     while (this.owed >= SIM_DT) {
       this.owed -= SIM_DT;
-      this.bot = stepBot(this.bot, BOT, this.state);
-      const { state, events } = stepMatch(this.state, {
-        [ME]: { hold }, [BOT]: { hold: this.bot.hold },
-      });
-      // Don't slide a new kite in from where the old one was cut.
-      this.previous = events.some((e) => e.type === 'respawn') ? state : this.state;
+      const inputs: Record<string, KiteInput> = { [ME]: { hold } };
+      for (const [id, bot] of this.bots) {
+        const next = stepBot(bot, id, this.state);
+        this.bots.set(id, next);
+        inputs[id] = { hold: next.hold };
+      }
+      const { state, events } = stepMatch(this.state, inputs);
+      this.previous = this.state;
       this.state = state;
       happened.push(...events);
     }
@@ -82,7 +86,10 @@ export class PracticeMatch implements MatchDriver {
     const index = this.state.players.findIndex((p) => p.id === id);
     const now = this.state.players[index];
     if (!now) throw new Error(`Unknown player ${id}`);
-    return blend((this.previous.players[index] ?? now).kite, now.kite, this.owed / SIM_DT);
+    const before = this.previous.players[index] ?? now;
+    // Don't slide a new kite in from where the old one was cut.
+    if (isFlying(before) !== isFlying(now)) return { ...now.kite };
+    return blend(before.kite, now.kite, this.owed / SIM_DT);
   }
 
   release(): void {}

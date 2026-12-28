@@ -50,6 +50,18 @@ export function makeProfile(): Profile {
   };
 }
 
+const BOT_NAMES = ['Bijli Bot', 'Toofani Bot', 'Jugnu Bot', 'Hawa Bot'] as const;
+
+/** A bot that says so in its name, and looks unlike anyone already playing. */
+export function makeBotProfile(others: readonly Profile[]): Profile {
+  const flyers = Array.from({ length: FLYER_COUNT }, (_, i) => i);
+  return {
+    name: BOT_NAMES.find((name) => !others.some((o) => o.name === name)) ?? BOT_NAMES[0],
+    flyer: pick(flyers.filter((flyer) => !others.some((o) => o.flyer === flyer))),
+    kite: pick(KITES.filter((kite) => !others.some((o) => o.kite === kite.id))).id,
+  };
+}
+
 /**
  * Reads a profile from a socket or saved file. Only names the generator could
  * have made are accepted, so nobody can slip in a real name or a message.

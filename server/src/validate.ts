@@ -1,4 +1,5 @@
-import { EMOTES, NET, readProfile } from '@kite-gully/shared';
+import { EMOTES, NET, readProfile, SEATS } from '@kite-gully/shared';
+import type { MatchSize } from '@kite-gully/shared';
 
 /** Everything from a socket is untrusted, whatever its declared type says. */
 const field = (value: unknown, key: string): unknown =>
@@ -17,12 +18,20 @@ export function readToken(value: unknown): string | null {
   return typeof token === 'string' && TOKEN.test(token) ? token : null;
 }
 
-export function readFlag(value: unknown, key: 'hold' | 'ready'): boolean | null {
+export function readFlag(value: unknown, key: 'hold' | 'ready' | 'on'): boolean | null {
   const flag = field(value, key);
   return typeof flag === 'boolean' ? flag : null;
 }
 
 export const readProfileIn = (value: unknown) => readProfile(field(value, 'profile'));
+
+export function readSeat(value: unknown): number | null {
+  const seat = field(value, 'seat');
+  return typeof seat === 'number' && seat in SEATS ? seat : null;
+}
+
+/** Anything but a clear request for 2v2 is a 1v1, which older apps expect. */
+export const readSize = (value: unknown): MatchSize => (field(value, 'size') === 4 ? 4 : 2);
 
 export function readEmote(value: unknown): number | null {
   const emote = field(value, 'emote');

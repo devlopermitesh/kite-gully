@@ -1,4 +1,5 @@
 import { WORLD_WIDTH } from './constants.ts';
+import type { MatchSize } from './constants.ts';
 import type { Profile } from './profile.ts';
 import type {
   KiteInput, MatchEvent, MatchState, PlayerSetup, PlayerState, Team, Vec2,
@@ -7,7 +8,10 @@ import type {
 /** A player as listed in the lobby. */
 export interface RoomPlayer extends Profile {
   readonly id: string;
+  /** Position in SEATS. */
+  readonly seat: number;
   readonly team: Team;
+  readonly bot: boolean;
   readonly ready: boolean;
   readonly connected: boolean;
 }
@@ -15,6 +19,7 @@ export interface RoomPlayer extends Profile {
 export interface RoomView {
   readonly code: string;
   readonly phase: 'lobby' | 'playing';
+  readonly size: MatchSize;
   readonly players: readonly RoomPlayer[];
 }
 
@@ -53,7 +58,9 @@ export interface MatchStart {
 }
 
 export interface ClientToServerEvents {
-  createRoom: (request: { profile: Profile }, reply: (result: JoinReply) => void) => void;
+  createRoom: (
+    request: { profile: Profile; size: MatchSize }, reply: (result: JoinReply) => void,
+  ) => void;
   joinRoom: (
     request: { code: string; profile: Profile }, reply: (result: JoinReply) => void,
   ) => void;
@@ -62,6 +69,10 @@ export interface ClientToServerEvents {
   ) => void;
   leaveRoom: () => void;
   ready: (request: { ready: boolean }) => void;
+  /** Moves to an empty seat, perhaps on the other team. */
+  takeSeat: (request: { seat: number }) => void;
+  /** Puts a bot in an empty seat, or takes one out. */
+  setBot: (request: { seat: number; on: boolean }) => void;
   input: (input: KiteInput) => void;
   /** A position in EMOTES; there is no free text. */
   emote: (request: { emote: number }) => void;

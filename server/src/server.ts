@@ -8,7 +8,7 @@ import type {
 } from '@kite-gully/shared';
 import { Room } from './room.ts';
 import type { GameSocket, Member } from './room.ts';
-import { isReply, readCode, readEmote, readFlag, readProfileIn, readToken } from './validate.ts';
+import { isReply, readCode, readEmote, readFlag, readProfileIn, readSeat, readSize, readToken } from './validate.ts';
 
 const MAX_ROOMS = 2000;
 const IDLE_ROOM_MS = 15 * 60_000;
@@ -88,7 +88,7 @@ export async function startServer(options: ServerOptions): Promise<GameServer> {
     /** Replies before announcing, so the player knows who they are first. */
     const sit = (room: Room, member: Member, reply: (r: JoinReply) => void, back = false): void => {
       seat = { room, member };
-      reply({ ok: true, you: member.setup.id, token: member.token, room: room.view() });
+      reply({ ok: true, you: member.id, token: member.token, room: room.view() });
       room.announce(back ? member : undefined);
     };
 
@@ -105,6 +105,7 @@ export async function startServer(options: ServerOptions): Promise<GameServer> {
       if (rooms.size >= MAX_ROOMS) return reply(fail('busy'));
       leave();
       const room = new Room(newCode(), {
+        size: readSize(args[0]),
         graceSeconds: options.graceSeconds ?? NET.reconnectGrace,
         matchSeconds: options.matchSeconds,
         onEmpty: (empty) => rooms.delete(empty.code),
@@ -144,6 +145,17 @@ export async function startServer(options: ServerOptions): Promise<GameServer> {
     socket.on('ready', (request: unknown) => {
       const ready = readFlag(request, 'ready');
       if (seat && ready !== null) seat.room.setReady(seat.member, ready);
+    });
+
+    socket.on('takeSeat', (request: unknown) => {
+      const place = readSeat(request);
+      if (seat && place !== null) seat.room.move(seat.member, place);
+    });
+
+    socket.on('setBot', (request: unknown) => {
+      const place = readSeat(request);
+      const on = readFlag(request, 'on');
+      if (seat && place !== null && on !== null) seat.room.setBot(place, on);
     });
 
     socket.on('input', (request: unknown) => {

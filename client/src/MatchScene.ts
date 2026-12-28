@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { crossing, isFlying, leader, WORLD_WIDTH } from '@kite-gully/shared';
-import type { MatchEvent, Pech, PlayerState, Vec2 } from '@kite-gully/shared';
+import type { MatchEvent, MatchSize, Pech, PlayerState, Vec2 } from '@kite-gully/shared';
 import { messageDialog, resultDialog } from './Dialog.ts';
 import type { Action } from './Dialog.ts';
 import { PracticeMatch } from './driver.ts';
@@ -22,24 +22,32 @@ const MAX_FRAME = 0.25;
 
 type Phase = 'ready' | 'playing' | 'paused' | 'over';
 
-/** One match, offline against a bot or online against a friend. */
+/** Two against two can tangle four pairs of strings at once. */
+const MAX_PECHS = 4;
+
+/** One match, offline against bots or online with friends. */
 export class MatchScene extends WorldScene {
   private driver!: MatchDriver;
   private hold!: HoldInput;
   private hud!: Hud;
   private shouts!: Shouts;
-  private spark!: Phaser.GameObjects.Container;
+  private sparks: Phaser.GameObjects.Container[] = [];
   private confetti!: Phaser.GameObjects.Particles.ParticleEmitter;
   private dialog: Phaser.GameObjects.Container | null = null;
   private views = new Map<string, KiteView>();
   private phase: Phase = 'ready';
+  /** Players in a practice match. */
+  private size: MatchSize = 2;
+  private skipIntro = false;
 
   constructor() {
     super('Match');
   }
 
-  init(data: { online?: boolean }): void {
-    this.driver = (data.online && session.match) || new PracticeMatch(getProfile());
+  init(data: { online?: boolean; practice?: MatchSize }): void {
+    this.size = data.practice ?? 2;
+    this.skipIntro = data.practice !== undefined;
+    this.driver = (data.online && session.match) || new PracticeMatch(getProfile(), this.size);
     this.dialog = null;
   }
 
@@ -49,14 +57,18 @@ export class MatchScene extends WorldScene {
     const { me, profiles, state } = this.driver;
     // Our own kite goes last, so it is drawn on top.
     const players = [...state.players].sort((a, b) => Number(a.id === me) - Number(b.id === me));
-    this.views = new Map(players.map(({ id, team }) => [id, new KiteView(this, this.world, {
-      kite: profiles[id]?.kite ?? 'sun', name: profiles[id]?.name ?? id, color: TEAM_COLOR[team],
+    const team = players.at(-1)?.team;
+    this.views = new Map(players.map((player) => [player.id, new KiteView(this, this.world, {
+      kite: profiles[player.id]?.kite ?? 'sun',
+      name: profiles[player.id]?.name ?? player.id,
+      color: TEAM_COLOR[player.team],
+      faint: player.team === team && player.id !== me,
     })]));
 
-    this.spark = makeSpark(this);
+    this.sparks = Array.from({ length: MAX_PECHS }, () => makeSpark(this));
     this.confetti = makeConfetti(this);
     this.hud = new Hud(this, () => this.pause());
-    this.world.add([this.spark, this.confetti, this.hud.bottom]);
+    this.world.add([...this.sparks, this.confetti, this.hud.bottom]);
     this.top.add(this.hud.top);
 
     if (this.driver.online) this.addEmotes();
@@ -73,7 +85,7 @@ export class MatchScene extends WorldScene {
       session.events.off(SessionEvent.Lost, this.lose, this);
     });
 
-    if (this.driver.online) {
+    if (this.driver.online || this.skipIntro) {
       this.play();
     } else {
       this.phase = 'ready';
@@ -81,7 +93,14 @@ export class MatchScene extends WorldScene {
         'Hold to pull, release to loosen.',
         'Cross strings, then pull and rest',
         'in rhythm to cut your rival!',
-      ], [{ text: "LET'S FLY", color: COLORS.orange, onTap: () => this.play() }]));
+      ], [
+        { text: '1 VS 1', color: COLORS.orange, onTap: () => this.play() },
+        {
+          text: '2 VS 2',
+          color: COLORS.teal,
+          onTap: () => this.scene.start('Match', { practice: 4 }),
+        },
+      ]));
     }
   }
 
@@ -103,13 +122,17 @@ export class MatchScene extends WorldScene {
     const { me } = this.driver;
     switch (event.type) {
       case 'pech':
+        if (event.a !== me && event.b !== me) break;
         this.shouts.play('dheel');
         buzz(40);
         break;
       case 'cut': {
         const won = event.by === me;
-        this.shouts.play(won ? 'kai-po-che' : 'lapet');
+        const lost = event.victim === me;
+        this.shouts.play(this.sameTeam(event.by, me) ? 'kai-po-che' : 'lapet');
         this.confetti.explode(won ? 40 : 14, event.point.x, event.point.y);
+        // Cuts between the others are cheered, but not across our screen.
+        if (!won && !lost) break;
         buzz(won ? 120 : 300);
         shoutText(this, this.world, won ? 'KAI PO CHE!' : 'You got cut!', event.point);
         break;
@@ -120,6 +143,11 @@ export class MatchScene extends WorldScene {
         this.finish();
         break;
     }
+  }
+
+  private sameTeam(a: string, b: string): boolean {
+    const team = (id: string) => this.driver.state.players.find((p) => p.id === id)?.team;
+    return team(a) === team(b);
   }
 
   private draw(dt: number): void {
@@ -140,14 +168,15 @@ export class MatchScene extends WorldScene {
 
     const me = state.players.find((p) => p.id === myId);
     if (!me) return;
-    const pech = state.pechs[0];
-    this.spark.setVisible(pech !== undefined && this.phase !== 'over');
-    if (pech) {
-      // The star swells while your pull is biting.
-      const bite = me.hold ? me.grip : 0;
-      const point = this.crossingOf(pech, kites);
-      showSpark(this.spark, point, bite, this.time.now);
-    }
+    this.sparks.forEach((spark, i) => {
+      const pech = this.phase === 'over' ? undefined : state.pechs[i];
+      spark.setVisible(pech !== undefined);
+      if (!pech) return;
+      // Our star swells while our pull is biting; other people's stay small.
+      const mine = pech.a === myId || pech.b === myId;
+      const bite = mine && me.hold ? me.grip : 0;
+      showSpark(spark, this.crossingOf(pech, kites), bite, this.time.now, mine ? 1 : 0.55);
+    });
     this.hud.draw(state, me, this.hint(me));
   }
 
@@ -166,11 +195,11 @@ export class MatchScene extends WorldScene {
     if (this.phase !== 'playing') return '';
     if (this.driver.online) {
       if (!session.connected) return 'Reconnecting...';
-      if (session.room?.players.some((p) => !p.connected)) return 'Your friend lost connection';
+      if (session.room?.players.some((p) => !p.connected)) return 'A friend lost connection';
     }
     if (!isFlying(me)) return `New kite in ${Math.ceil(me.respawnIn)}...`;
     if (this.pechOf(me)) return pechHint(me);
-    return "Cross your rival's string";
+    return "Cross a rival's string";
   }
 
   private pechOf(player: PlayerState): Pech | undefined {
@@ -196,9 +225,15 @@ export class MatchScene extends WorldScene {
       session.emote(emote);
       pad.setVisible(false);
     }).setPosition(735, 330).setVisible(false);
-    const bubbles = new EmoteBubbles(this, this.hud.top, (id) => (
-      { x: id === this.driver.me ? 260 : 600, y: 215 }
-    ));
+    // Our team's bubbles go on the left and the rivals' on the right.
+    const bubbles = new EmoteBubbles(this, this.hud.top, (id) => {
+      const { me, state } = this.driver;
+      const ours = this.sameTeam(id, me);
+      const row = ours
+        ? Number(id !== me)
+        : state.players.filter((p) => !this.sameTeam(p.id, me)).findIndex((p) => p.id === id);
+      return { x: ours ? 260 : 600, y: 215 + row * 100 };
+    });
     this.hud.top.add([
       iconButton(this, 'smile', () => pad.setVisible(!pad.visible)).setPosition(912, 210), pad,
     ]);
@@ -206,8 +241,8 @@ export class MatchScene extends WorldScene {
   }
 
   private restart(): void {
-    this.driver = new PracticeMatch(getProfile());
-    this.play();
+    // The bots may bring other kites, so build the scene afresh.
+    this.scene.start('Match', { practice: this.size });
   }
 
   private goHome(): void {
@@ -225,8 +260,8 @@ export class MatchScene extends WorldScene {
     if (this.phase !== 'playing') return;
     const home: Action = { text: 'HOME', color: COLORS.navy, onTap: () => this.goHome() };
     if (this.driver.online) {
-      // The match carries on for the friend, so this is only a menu.
-      this.show(messageDialog(this, 'Leave match?', ['Your friend is still flying!'], [
+      // The match carries on for the others, so this is only a menu.
+      this.show(messageDialog(this, 'Leave match?', ['The others are still flying!'], [
         { text: 'KEEP FLYING', color: COLORS.orange, onTap: () => this.show(null) }, home,
       ]));
       return;

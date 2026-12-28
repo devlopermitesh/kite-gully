@@ -13,10 +13,10 @@ export function makeSpark(scene: Phaser.Scene): Phaser.GameObjects.Container {
 }
 
 export function showSpark(
-  spark: Phaser.GameObjects.Container, point: Vec2, bite: number, now: number,
+  spark: Phaser.GameObjects.Container, point: Vec2, bite: number, now: number, size = 1,
 ): void {
   spark.setVisible(true).setPosition(point.x, point.y)
-    .setScale(0.85 + bite * 0.45 + Math.sin(now / 60) * 0.05);
+    .setScale(size * (0.85 + bite * 0.45 + Math.sin(now / 60) * 0.05));
 }
 
 /** A word that pops up, then floats away. */

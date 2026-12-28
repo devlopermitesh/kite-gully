@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { io } from 'socket.io-client';
 import type { Socket } from 'socket.io-client';
 import type {
-  ClientToServerEvents, JoinReply, RoomError, RoomView, ServerToClientEvents,
+  ClientToServerEvents, JoinReply, MatchSize, RoomError, RoomView, ServerToClientEvents,
 } from '@kite-gully/shared';
 import { OnlineMatch } from './OnlineMatch.ts';
 import { getProfile } from './save.ts';
@@ -40,9 +40,9 @@ class Session {
   private token = '';
   private socket: Socket<ServerToClientEvents, ClientToServerEvents> | null = null;
 
-  create(): Promise<JoinProblem | null> {
+  create(size: MatchSize): Promise<JoinProblem | null> {
     return this.join((socket) => socket.timeout(REPLY_TIMEOUT).emitWithAck('createRoom', {
-      profile: getProfile(),
+      profile: getProfile(), size,
     }));
   }
 
@@ -54,6 +54,14 @@ class Session {
 
   ready(ready: boolean): void {
     this.socket?.emit('ready', { ready });
+  }
+
+  takeSeat(seat: number): void {
+    this.socket?.emit('takeSeat', { seat });
+  }
+
+  setBot(seat: number, on: boolean): void {
+    this.socket?.emit('setBot', { seat, on });
   }
 
   emote(emote: number): void {
