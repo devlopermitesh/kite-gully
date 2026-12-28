@@ -52,7 +52,7 @@ shared/   types, constants, movement and pech rules
 - Clients interpolate other kites and predict their own.
 - Fixed world size of 1000 × 1600, scaled to each screen.
 - On disconnect, wait 10 seconds, then replace the player with a bot.
-- Events: `createRoom`, `joinRoom`, `ready`, `matchStart`, `input`, `state`, `matchEnd`, plus `room` (lobby updates), `rejoinRoom` and `leaveRoom`. Types are in `shared/src/protocol.ts`.
+- Events: `createRoom`, `joinRoom`, `ready`, `matchStart`, `input`, `state`, `matchEnd`, plus `emote` (a number from the preset list), `room` (lobby updates), `rejoinRoom` and `leaveRoom`. Types are in `shared/src/protocol.ts`.
 
 ## 7. Child safety (mandatory)
 - No free text or voice chat; preset emotes only.
@@ -84,5 +84,5 @@ shared/   types, constants, movement and pech rules
 - `npm run android:apk`: build the debug APK. Needs `JAVA_HOME` set to a full JDK 21, such as Android Studio's `/opt/android-studio/jbr`.
 - `npm start`: run the server in production. Set `PORT`, and `TRUST_PROXY=1` behind a proxy that sets `X-Real-IP`.
 - Hosting: Railway project `kite-gully`, service `game-server`, Singapore. Deploy with `railway up --service game-server`. Keep it at one replica, because rooms live in memory, and expect a deploy to end running matches.
-- `VITE_SERVER_URL=https://...`: set when building to turn on online play. Without it, release builds hide it. Leave it unset in public builds until parent permission exists.
+- `VITE_SERVER_URL=https://...`: set when building to turn on online play. Without it, release builds hide it. Leave it unset in public builds: the Ask a Parent screen is only a simple gate, not verified consent, and still needs legal review.
 - Phaser 4 skills are in `.claude/skills/`. Read `phaser4-core` before writing Phaser code; many Phaser 3 APIs are gone.

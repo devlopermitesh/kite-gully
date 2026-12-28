@@ -1,8 +1,8 @@
 import Phaser from 'phaser';
 import { leader, teamCuts, WORLD_WIDTH } from '@kite-gully/shared';
-import type { MatchState } from '@kite-gully/shared';
+import type { MatchState, Profile } from '@kite-gully/shared';
 import { COLORS, TEAM_COLOR } from './theme.ts';
-import { button, label, panel, Pill, title } from './ui.ts';
+import { avatar, button, label, panel, Pill, title } from './ui.ts';
 
 export interface Action {
   text: string;
@@ -32,7 +32,8 @@ export function messageDialog(
 }
 
 export function resultDialog(
-  scene: Phaser.Scene, state: MatchState, names: Readonly<Record<string, string>>, actions: Action[],
+  scene: Phaser.Scene, state: MatchState, profiles: Readonly<Record<string, Profile>>,
+  actions: Action[],
 ): Phaser.GameObjects.Container {
   const winner = leader(state);
   const headline = title(scene, winner ? 'KAI PO CHE!' : 'WHAT A FIGHT!', 130, '#ffd02e')
@@ -58,8 +59,10 @@ export function resultDialog(
   ranked.forEach((player, i) => {
     const y = -height / 2 + 80 + i * 130;
     rows.add([
-      scene.add.circle(-390, y, 20, TEAM_COLOR[player.team]).setStrokeStyle(5, COLORS.ink),
-      label(scene, names[player.id] ?? player.id, 48).setOrigin(0, 0.5).setPosition(-345, y),
+      avatar(scene, profiles[player.id]?.flyer ?? 0, 104, TEAM_COLOR[player.team])
+        .setPosition(-380, y),
+      label(scene, profiles[player.id]?.name ?? player.id, 48).setOrigin(0, 0.5)
+        .setPosition(-305, y),
       label(scene, `${player.cuts} cut`, 44).setOrigin(1, 0.5).setPosition(410, y),
     ]);
   });

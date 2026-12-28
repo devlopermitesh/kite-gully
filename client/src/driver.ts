@@ -1,7 +1,7 @@
 import {
-  createBot, createMatch, LEFT_SEAT, RIGHT_SEAT, SIM_DT, stepBot, stepMatch, wrapAngle,
+  createBot, createMatch, FLYER_COUNT, LEFT_SEAT, RIGHT_SEAT, SIM_DT, stepBot, stepMatch, wrapAngle,
 } from '@kite-gully/shared';
-import type { BotState, KiteState, MatchEvent, MatchState } from '@kite-gully/shared';
+import type { BotState, KiteState, MatchEvent, MatchState, Profile } from '@kite-gully/shared';
 
 /** Where to draw a kite right now, between simulation steps. */
 export interface KitePose {
@@ -13,7 +13,8 @@ export interface KitePose {
 /** Runs a match for the screen, whether it lives here or on the server. */
 export interface MatchDriver {
   readonly me: string;
-  readonly names: Readonly<Record<string, string>>;
+  /** Everyone's looks; our own name reads "You". */
+  readonly profiles: Readonly<Record<string, Profile>>;
   readonly online: boolean;
   readonly state: MatchState;
   /** Moves time on by `dt` seconds and returns what happened. */
@@ -39,7 +40,7 @@ const BOT_SKILL = 0.3;
 /** An offline round against a bot. */
 export class PracticeMatch implements MatchDriver {
   readonly me = ME;
-  readonly names = { [ME]: 'You', [BOT]: 'Bijli Bot' };
+  readonly profiles: Readonly<Record<string, Profile>>;
   readonly online = false;
   state = createMatch([
     { id: ME, team: 'A', ...LEFT_SEAT },
@@ -48,6 +49,17 @@ export class PracticeMatch implements MatchDriver {
   private previous = this.state;
   private bot: BotState = createBot(Date.now(), BOT_SKILL);
   private owed = 0;
+
+  constructor(profile: Profile) {
+    this.profiles = {
+      [ME]: { ...profile, name: 'You' },
+      [BOT]: {
+        name: 'Bijli Bot',
+        flyer: (profile.flyer + 3) % FLYER_COUNT,
+        kite: profile.kite === 'peacock' ? 'tiger' : 'peacock',
+      },
+    };
+  }
 
   advance(dt: number, hold: boolean): MatchEvent[] {
     const happened: MatchEvent[] = [];

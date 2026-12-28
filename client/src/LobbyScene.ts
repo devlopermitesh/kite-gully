@@ -1,13 +1,15 @@
 import Phaser from 'phaser';
 import { WORLD_WIDTH } from '@kite-gully/shared';
 import type { RoomPlayer, Team } from '@kite-gully/shared';
+import { EmoteBubbles, emotePad } from './emotes.ts';
 import { session, SessionEvent } from './session.ts';
 import { COLORS, TEAM_COLOR } from './theme.ts';
-import { button, label, panel, Pill, title } from './ui.ts';
+import { avatar, button, label, panel, Pill, title } from './ui.ts';
 import { WorldScene } from './WorldScene.ts';
 
 const CENTRE = WORLD_WIDTH / 2;
 const TEAMS: readonly Team[] = ['A', 'B'];
+const teamY = (team: Team) => 510 + TEAMS.indexOf(team) * 440;
 
 /** Shows the code and who is here, and starts once both players are ready. */
 export class LobbyScene extends WorldScene {
@@ -24,7 +26,14 @@ export class LobbyScene extends WorldScene {
       this.scene.start('Home');
     });
     this.content = this.add.container();
-    this.world.add(this.content);
+    // Kept out of the refreshed part, so bubbles outlast a change in the room.
+    const talk = this.add.container();
+    this.world.add([this.content, talk]);
+    talk.add(emotePad(this, 2, (emote) => session.emote(emote)).setPosition(CENTRE, 1290));
+    new EmoteBubbles(this, talk, (id) => {
+      const team = session.room?.players.find((p) => p.id === id)?.team ?? 'A';
+      return { x: 690, y: teamY(team) - 98 };
+    }).listen();
 
     const lost = () => this.scene.start('Home', { notice: 'That room has closed' });
     const play = () => this.scene.start('Match', { online: true });
@@ -63,9 +72,9 @@ export class LobbyScene extends WorldScene {
       copied.root.setPosition(790, 170),
     ]);
 
-    TEAMS.forEach((team, i) => {
+    TEAMS.forEach((team) => {
       const player = room.players.find((p) => p.team === team);
-      this.addTeam(team, player, 510 + i * 440);
+      this.addTeam(team, player);
     });
     const versus = new Pill(this, 150, 76, COLORS.yellow, 'VS');
     this.content.add(versus.root.setPosition(CENTRE, 730));
@@ -81,17 +90,22 @@ export class LobbyScene extends WorldScene {
     ]);
   }
 
-  private addTeam(team: Team, player: RoomPlayer | undefined, y: number): void {
+  private addTeam(team: Team, player: RoomPlayer | undefined): void {
+    const y = teamY(team);
     const you = player?.id === session.you ? ' (you)' : '';
     const state = !player ? '' : !player.connected ? 'Away' : player.ready ? 'Ready' : 'Not ready';
+    const name = label(this, player ? player.name + you : 'Waiting for friend...', 42)
+      .setOrigin(0, 0.5).setPosition(player ? 225 : 125, y + 45);
+    // Leave room for the state on the right.
+    name.setScale(Math.min(1, 440 / name.width));
     this.content.add([
       this.add.container(CENTRE, y, panel(this, 916, 330, TEAM_COLOR[team], 56)),
       label(this, `TEAM ${team}`, 52).setOrigin(0, 0.5).setPosition(90, y - 95),
       this.add.rectangle(CENTRE, y + 45, 836, 150, player ? COLORS.white : COLORS.softBlue)
         .setRounded(56).setStrokeStyle(5, COLORS.ink),
-      label(this, player ? player.name + you : 'Waiting for friend...', 42).setOrigin(0, 0.5)
-        .setPosition(125, y + 45),
+      name,
       label(this, state, 38).setOrigin(1, 0.5).setPosition(875, y + 45),
     ]);
+    if (player) this.content.add(avatar(this, player.flyer, 120).setPosition(155, y + 45));
   }
 }

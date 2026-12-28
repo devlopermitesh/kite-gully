@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { noseDirection, WORLD_WIDTH } from '@kite-gully/shared';
-import type { Vec2 } from '@kite-gully/shared';
+import type { KiteId, Vec2 } from '@kite-gully/shared';
 import { COLORS } from './theme.ts';
 import { Pill } from './ui.ts';
 
@@ -13,7 +13,7 @@ const RIBBON_POINTS = 7;
 const RIBBON_SPACING = 15;
 
 export interface KiteLook {
-  texture: string;
+  kite: KiteId;
   name: string;
   color: number;
 }
@@ -31,7 +31,7 @@ export class KiteView {
 
   constructor(scene: Phaser.Scene, world: Phaser.GameObjects.Container, look: KiteLook) {
     this.lines = scene.add.graphics();
-    this.sprite = scene.add.image(0, 0, look.texture);
+    this.sprite = scene.add.image(0, 0, `kite-${look.kite}`);
     this.sprite.setScale(KITE_HEIGHT / this.sprite.height);
     this.labelWidth = look.name.length * 20 + 90;
     this.label = new Pill(scene, this.labelWidth, 56, look.color);
@@ -58,6 +58,14 @@ export class KiteView {
 
   hideLabel(): void {
     this.label.root.setVisible(false);
+  }
+
+  hide(): void {
+    this.lines.clear();
+    this.sprite.setAlpha(0);
+    this.hideLabel();
+    this.drift = null;
+    this.ribbon = [];
   }
 
   /** The string is gone: the kite tumbles away on the wind and fades. */

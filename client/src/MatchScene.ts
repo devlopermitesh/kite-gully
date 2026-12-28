@@ -5,13 +5,16 @@ import { messageDialog, resultDialog } from './Dialog.ts';
 import type { Action } from './Dialog.ts';
 import { PracticeMatch } from './driver.ts';
 import type { MatchDriver } from './driver.ts';
+import { EmoteBubbles, emotePad } from './emotes.ts';
+import { makeConfetti, makeSpark, shoutText, showSpark } from './effects.ts';
 import { HoldInput } from './HoldInput.ts';
-import { Hud } from './Hud.ts';
+import { Hud, pechHint } from './Hud.ts';
 import { KiteView } from './KiteView.ts';
+import { getProfile } from './save.ts';
 import { session, SessionEvent } from './session.ts';
-import { Shouts, startMusic } from './sound.ts';
+import { buzz, Shouts, startMusic } from './sound.ts';
 import { COLORS, TEAM_COLOR } from './theme.ts';
-import { title } from './ui.ts';
+import { iconButton } from './ui.ts';
 import { WorldScene } from './WorldScene.ts';
 
 /** Longest stretch of time simulated in one frame, in seconds. */
@@ -36,27 +39,27 @@ export class MatchScene extends WorldScene {
   }
 
   init(data: { online?: boolean }): void {
-    this.driver = (data.online && session.match) || new PracticeMatch();
+    this.driver = (data.online && session.match) || new PracticeMatch(getProfile());
     this.dialog = null;
   }
 
   create(): void {
     this.buildWorld('rooftops');
-    const { me, names, state } = this.driver;
+    this.onBack = () => this.stepBack();
+    const { me, profiles, state } = this.driver;
     // Our own kite goes last, so it is drawn on top.
     const players = [...state.players].sort((a, b) => Number(a.id === me) - Number(b.id === me));
     this.views = new Map(players.map(({ id, team }) => [id, new KiteView(this, this.world, {
-      texture: id === me ? 'kite-sun' : 'kite-peacock', name: names[id] ?? id, color: TEAM_COLOR[team],
+      kite: profiles[id]?.kite ?? 'sun', name: profiles[id]?.name ?? id, color: TEAM_COLOR[team],
     })]));
 
-    this.spark = this.add.container(0, 0, [
-      this.add.star(0, 0, 7, 24, 58, COLORS.yellow).setStrokeStyle(6, COLORS.ink),
-      title(this, 'PECH!', 64, '#ffd02e').setStroke('#232238', 12).setPosition(0, -95).setAngle(-6),
-    ]).setVisible(false);
-    this.makeConfetti();
+    this.spark = makeSpark(this);
+    this.confetti = makeConfetti(this);
     this.hud = new Hud(this, () => this.pause());
     this.world.add([this.spark, this.confetti, this.hud.bottom]);
     this.top.add(this.hud.top);
+
+    if (this.driver.online) this.addEmotes();
 
     this.hold = new HoldInput(this);
     this.shouts = new Shouts(this);
@@ -97,22 +100,24 @@ export class MatchScene extends WorldScene {
   }
 
   private react(event: MatchEvent): void {
-    const { me, names } = this.driver;
+    const { me } = this.driver;
     switch (event.type) {
       case 'pech':
         this.shouts.play('dheel');
+        buzz(40);
         break;
       case 'cut': {
         const won = event.by === me;
         this.shouts.play(won ? 'kai-po-che' : 'lapet');
         this.confetti.explode(won ? 40 : 14, event.point.x, event.point.y);
-        this.shoutText(won ? 'KAI PO CHE!' : 'You got cut!', event.point);
+        buzz(won ? 120 : 300);
+        shoutText(this, this.world, won ? 'KAI PO CHE!' : 'You got cut!', event.point);
         break;
       }
       case 'respawn':
         break;
       case 'end':
-        this.finish(names);
+        this.finish();
         break;
     }
   }
@@ -141,8 +146,7 @@ export class MatchScene extends WorldScene {
       // The star swells while your pull is biting.
       const bite = me.hold ? me.grip : 0;
       const point = this.crossingOf(pech, kites);
-      this.spark.setPosition(point.x, point.y)
-        .setScale(0.85 + bite * 0.45 + Math.sin(this.time.now / 60) * 0.05);
+      showSpark(this.spark, point, bite, this.time.now);
     }
     this.hud.draw(state, me, this.hint(me));
   }
@@ -165,10 +169,7 @@ export class MatchScene extends WorldScene {
       if (session.room?.players.some((p) => !p.connected)) return 'Your friend lost connection';
     }
     if (!isFlying(me)) return `New kite in ${Math.ceil(me.respawnIn)}...`;
-    if (this.pechOf(me)) {
-      if (me.hold) return me.grip > 0.25 ? 'Pulling!' : 'Let go!';
-      return me.grip > 0.85 ? 'Pull now!' : 'Rest...';
-    }
+    if (this.pechOf(me)) return pechHint(me);
     return "Cross your rival's string";
   }
 
@@ -182,8 +183,30 @@ export class MatchScene extends WorldScene {
     startMusic(this);
   }
 
+  /** Android's back button: opens the menu, or closes it again. */
+  private stepBack(): void {
+    if (this.phase === 'paused') this.play();
+    else if (this.phase !== 'playing') this.goHome();
+    else if (this.dialog) this.show(null);
+    else this.pause();
+  }
+
+  private addEmotes(): void {
+    const pad = emotePad(this, 1, (emote) => {
+      session.emote(emote);
+      pad.setVisible(false);
+    }).setPosition(735, 330).setVisible(false);
+    const bubbles = new EmoteBubbles(this, this.hud.top, (id) => (
+      { x: id === this.driver.me ? 260 : 600, y: 215 }
+    ));
+    this.hud.top.add([
+      iconButton(this, 'smile', () => pad.setVisible(!pad.visible)).setPosition(912, 210), pad,
+    ]);
+    bubbles.listen();
+  }
+
   private restart(): void {
-    this.driver = new PracticeMatch();
+    this.driver = new PracticeMatch(getProfile());
     this.play();
   }
 
@@ -216,10 +239,10 @@ export class MatchScene extends WorldScene {
     ]));
   }
 
-  private finish(names: Readonly<Record<string, string>>): void {
+  private finish(): void {
     this.phase = 'over';
-    const { state, me, online } = this.driver;
-    this.show(resultDialog(this, state, names, [
+    const { state, me, online, profiles } = this.driver;
+    this.show(resultDialog(this, state, profiles, [
       {
         text: 'REMATCH',
         color: COLORS.orange,
@@ -253,38 +276,5 @@ export class MatchScene extends WorldScene {
     if (dialog) this.world.add(dialog);
     this.hud.top.setVisible(dialog === null);
     this.hud.bottom.setVisible(dialog === null);
-  }
-
-  private shoutText(text: string, point: Vec2): void {
-    const shout = title(this, text, 110, '#ffd02e').setStroke('#232238', 16).setAngle(-5);
-    // Keep the whole word on screen wherever the cut happened.
-    const half = shout.width / 2 + 30;
-    shout.setPosition(Phaser.Math.Clamp(point.x, half, WORLD_WIDTH - half), point.y).setScale(0.4);
-    this.world.add(shout);
-    this.tweens.chain({
-      targets: shout,
-      tweens: [
-        { scale: 1, duration: 250, ease: 'Back.easeOut' },
-        { y: '-=120', alpha: 0, delay: 900, duration: 400 },
-      ],
-      onComplete: () => shout.destroy(),
-    });
-  }
-
-  private makeConfetti(): void {
-    if (!this.textures.exists('confetti')) {
-      const paper = this.make.graphics({}, false);
-      paper.fillStyle(0xffffff).fillRect(0, 0, 18, 12).generateTexture('confetti', 18, 12);
-      paper.destroy();
-    }
-    this.confetti = this.add.particles(0, 0, 'confetti', {
-      emitting: false,
-      lifespan: 1500,
-      speed: { min: 180, max: 620 },
-      gravityY: 500,
-      rotate: { start: 0, end: 540 },
-      alpha: { start: 1, end: 0 },
-      tint: [COLORS.orange, COLORS.teal, COLORS.yellow, COLORS.white, 0xe5383b],
-    });
   }
 }

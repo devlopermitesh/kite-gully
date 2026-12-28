@@ -5,11 +5,12 @@ import type {
   ClientToServerEvents, JoinReply, RoomError, RoomView, ServerToClientEvents,
 } from '@kite-gully/shared';
 import { OnlineMatch } from './OnlineMatch.ts';
+import { getProfile } from './save.ts';
 
 const env = import.meta.env;
 /**
  * Release builds only offer online play when a server is configured. Keep it
- * unset in public builds until the parent permission step exists.
+ * unset in public builds until parent permission has passed legal review.
  */
 const SERVER_URL: string | undefined =
   env.VITE_SERVER_URL || (env.DEV ? `http://${location.hostname}:3001` : undefined);
@@ -24,6 +25,8 @@ export const SessionEvent = {
   Match: 'match',
   /** Our seat is gone for good. */
   Lost: 'lost',
+  /** Someone sent an emote. */
+  Emote: 'emote',
 } as const;
 
 /** The connection to the server. It outlives scenes, so there is just one. */
@@ -38,15 +41,23 @@ class Session {
   private socket: Socket<ServerToClientEvents, ClientToServerEvents> | null = null;
 
   create(): Promise<JoinProblem | null> {
-    return this.join((socket) => socket.timeout(REPLY_TIMEOUT).emitWithAck('createRoom'));
+    return this.join((socket) => socket.timeout(REPLY_TIMEOUT).emitWithAck('createRoom', {
+      profile: getProfile(),
+    }));
   }
 
   joinRoom(code: string): Promise<JoinProblem | null> {
-    return this.join((socket) => socket.timeout(REPLY_TIMEOUT).emitWithAck('joinRoom', { code }));
+    return this.join((socket) => socket.timeout(REPLY_TIMEOUT).emitWithAck('joinRoom', {
+      code, profile: getProfile(),
+    }));
   }
 
   ready(ready: boolean): void {
     this.socket?.emit('ready', { ready });
+  }
+
+  emote(emote: number): void {
+    if (this.connected) this.socket?.emit('emote', { emote });
   }
 
   leave(): void {
@@ -103,6 +114,7 @@ class Session {
     });
     socket.on('state', (snapshot) => this.match?.receive(snapshot));
     socket.on('matchEnd', (snapshot) => this.match?.receive(snapshot));
+    socket.on('emote', (message) => this.events.emit(SessionEvent.Emote, message));
     return socket;
   }
 

@@ -1,11 +1,19 @@
 import Phaser from 'phaser';
 import '@fontsource/lilita-one';
 import '@fontsource/nunito-sans/800.css';
+import { FlyerScene } from './FlyerScene.ts';
 import { FriendsScene } from './FriendsScene.ts';
 import { HomeScene } from './HomeScene.ts';
+import { InfoScene } from './InfoScene.ts';
 import { LobbyScene } from './LobbyScene.ts';
 import { MatchScene } from './MatchScene.ts';
+import { ParentScene } from './ParentScene.ts';
+import { PatangScene } from './PatangScene.ts';
+import { SettingsScene } from './SettingsScene.ts';
+import { SplashScene } from './SplashScene.ts';
 import { TITLE_FONT, UI_FONT } from './theme.ts';
+import { TutorialScene } from './TutorialScene.ts';
+import { WorldScene } from './WorldScene.ts';
 
 /** Above 2x the extra pixels cost budget phones more than they show. */
 const MAX_PIXEL_RATIO = 2;
@@ -31,7 +39,20 @@ const game = new Phaser.Game({
   // FIT with a canvas shaped like the window: fills it, at device resolution.
   scale: { parent: 'game', mode: Phaser.Scale.FIT, ...screenSize() },
   input: { activePointers: 2 },
-  scene: [HomeScene, FriendsScene, LobbyScene, MatchScene],
+  scene: [
+    SplashScene, FlyerScene, TutorialScene, HomeScene, ParentScene, FriendsScene, LobbyScene,
+    MatchScene, PatangScene, SettingsScene, InfoScene,
+  ],
+});
+
+/** Called by MainActivity for Android's back button. False means leave the app. */
+function goBack(): boolean {
+  const [scene] = game.scene.getScenes(true);
+  return scene instanceof WorldScene && scene.goBack();
+}
+Object.assign(window, { goBack });
+window.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') goBack();
 });
 
 window.addEventListener('resize', () => {

@@ -9,8 +9,8 @@ import { OnlineMatch } from '../src/OnlineMatch.ts';
 /** Runs a client against the real rules, `delay` steps apart plus random jitter. */
 function play(you: 'p1' | 'p2', delay: number, jitter: number, stall = false) {
   const setups = [
-    { id: 'p1', team: 'A' as const, ...LEFT_SEAT, name: 'One' },
-    { id: 'p2', team: 'B' as const, ...RIGHT_SEAT, name: 'Two' },
+    { id: 'p1', team: 'A' as const, ...LEFT_SEAT, name: 'One', flyer: 0, kite: 'sun' as const },
+    { id: 'p2', team: 'B' as const, ...RIGHT_SEAT, name: 'Two', flyer: 1, kite: 'tiger' as const },
   ];
   let match = createMatch(setups);
   let ack = 0;
@@ -104,14 +104,14 @@ test('the right-hand player sees themselves on the left, turning clockwise', () 
   const me = client.state.players.find((p) => p.id === 'p2');
   assert.deepEqual(me?.anchor, { ...LEFT_SEAT.anchor });
   assert.equal(me?.spin, 1);
-  assert.equal(client.names.p2, 'You');
-  assert.equal(client.names.p1, 'One');
+  assert.equal(client.profiles.p2?.name, 'You');
+  assert.equal(client.profiles.p1?.name, 'One');
 });
 
 test('hiding the app lets go of the string once', () => {
   const setups = [
-    { id: 'p1', team: 'A' as const, ...LEFT_SEAT, name: 'One' },
-    { id: 'p2', team: 'B' as const, ...RIGHT_SEAT, name: 'Two' },
+    { id: 'p1', team: 'A' as const, ...LEFT_SEAT, name: 'One', flyer: 0, kite: 'sun' as const },
+    { id: 'p2', team: 'B' as const, ...RIGHT_SEAT, name: 'Two', flyer: 1, kite: 'tiger' as const },
   ];
   const state = createMatch(setups);
   const sent: boolean[] = [];

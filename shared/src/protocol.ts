@@ -1,12 +1,12 @@
 import { WORLD_WIDTH } from './constants.ts';
+import type { Profile } from './profile.ts';
 import type {
   KiteInput, MatchEvent, MatchState, PlayerSetup, PlayerState, Team, Vec2,
 } from './types.ts';
 
-/** A player as listed in the lobby. Names are always made by the server. */
-export interface RoomPlayer {
+/** A player as listed in the lobby. */
+export interface RoomPlayer extends Profile {
   readonly id: string;
-  readonly name: string;
   readonly team: Team;
   readonly ready: boolean;
   readonly connected: boolean;
@@ -48,19 +48,23 @@ export interface Snapshot {
 
 export interface MatchStart {
   readonly you: string;
-  readonly players: readonly (PlayerSetup & { readonly name: string })[];
+  readonly players: readonly (PlayerSetup & Profile)[];
   readonly snapshot: Snapshot;
 }
 
 export interface ClientToServerEvents {
-  createRoom: (reply: (result: JoinReply) => void) => void;
-  joinRoom: (request: { code: string }, reply: (result: JoinReply) => void) => void;
+  createRoom: (request: { profile: Profile }, reply: (result: JoinReply) => void) => void;
+  joinRoom: (
+    request: { code: string; profile: Profile }, reply: (result: JoinReply) => void,
+  ) => void;
   rejoinRoom: (
     request: { code: string; token: string }, reply: (result: JoinReply) => void,
   ) => void;
   leaveRoom: () => void;
   ready: (request: { ready: boolean }) => void;
   input: (input: KiteInput) => void;
+  /** A position in EMOTES; there is no free text. */
+  emote: (request: { emote: number }) => void;
 }
 
 export interface ServerToClientEvents {
@@ -68,6 +72,7 @@ export interface ServerToClientEvents {
   matchStart: (start: MatchStart) => void;
   state: (snapshot: Snapshot) => void;
   matchEnd: (snapshot: Snapshot) => void;
+  emote: (message: { from: string; emote: number }) => void;
 }
 
 /** Four decimals keep prediction accurate at a fraction of the size. */

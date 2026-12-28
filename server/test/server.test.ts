@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { io } from 'socket.io-client';
 import type { Socket } from 'socket.io-client';
+import { makeProfile } from '@kite-gully/shared';
 import type {
   ClientToServerEvents, JoinReply, MatchStart, RoomView, ServerToClientEvents, Snapshot,
 } from '@kite-gully/shared';
@@ -59,8 +60,8 @@ function joined(reply: JoinReply): Joined {
 async function pair() {
   const a = await connect();
   const b = await connect();
-  const host = joined(await a.emitWithAck('createRoom'));
-  const guest = joined(await b.emitWithAck('joinRoom', { code: host.room.code }));
+  const host = joined(await a.emitWithAck('createRoom', { profile: makeProfile() }));
+  const guest = joined(await b.emitWithAck('joinRoom', { code: host.room.code, profile: makeProfile() }));
   return { a, b, host, guest, code: host.room.code };
 }
 
@@ -86,7 +87,7 @@ test('two players meet with a numeric code and generated names', async () => {
 test('a full room, an unknown code and malformed requests are refused', async () => {
   const { code } = await pair();
   const c = await connect('10.0.0.2');
-  assert.deepEqual(await c.emitWithAck('joinRoom', { code }), { ok: false, error: 'full' });
+  assert.deepEqual(await c.emitWithAck('joinRoom', { code, profile: makeProfile() }), { ok: false, error: 'full' });
   for (const bad of [null, 'x', {}, { code: 123456 }, { code: 'KIT4AB' }, { code: '12345' }]) {
     assert.deepEqual(
       await c.emitWithAck('joinRoom', bad as never), { ok: false, error: 'bad-request' },
@@ -94,7 +95,7 @@ test('a full room, an unknown code and malformed requests are refused', async ()
   }
   const raw = c as unknown as { emit: (event: string, ...args: unknown[]) => void };
   // None of these may crash the server or reach a room.
-  for (const event of ['createRoom', 'joinRoom', 'rejoinRoom', 'leaveRoom', 'ready', 'input']) {
+  for (const event of ['createRoom', 'joinRoom', 'rejoinRoom', 'leaveRoom', 'ready', 'input', 'emote']) {
     raw.emit(event, { hold: 'yes', ready: 1 });
     raw.emit(event);
   }
@@ -102,11 +103,49 @@ test('a full room, an unknown code and malformed requests are refused', async ()
   assert.ok(c.connected);
 });
 
+test('profiles are shared, but typed names never are', async () => {
+  const a = await connect('10.0.0.5');
+  const b = await connect('10.0.0.5');
+  const mine = { name: 'TurboPatang27', flyer: 3, kite: 'tiger' as const };
+  const host = joined(await a.emitWithAck('createRoom', { profile: mine }));
+  const [listed] = host.room.players;
+  assert.deepEqual([listed?.name, listed?.flyer, listed?.kite], ['TurboPatang27', 3, 'tiger']);
+  const { code } = host.room;
+
+  const typed = { ...mine, name: 'Rohan Sharma' };
+  const guest = joined(await b.emitWithAck('joinRoom', { code, profile: typed }));
+  assert.ok(!JSON.stringify(guest.room).includes('Rohan'));
+  b.emit('leaveRoom');
+
+  const same = joined(await b.emitWithAck('joinRoom', { code, profile: mine }));
+  assert.equal(new Set(same.room.players.map((p) => p.name)).size, 2);
+});
+
+test('emotes reach both players, slowly, and only from the list', async () => {
+  const { a, b, host } = await pair();
+  const heard: unknown[] = [];
+  b.on('emote', (message) => heard.push(message));
+  a.emit('emote', { emote: 99 });
+  a.emit('emote', { emote: 'hello' as never });
+  a.emit('emote', { emote: 1 });
+  a.emit('emote', { emote: 2 });
+  await pause(80);
+  assert.deepEqual(heard, [{ from: host.you, emote: 1 }]);
+});
+
+test('the first test app, which sends no profile, still works', async () => {
+  const c = await connect('10.0.0.6');
+  const old = c as unknown as { emitWithAck: (event: string) => Promise<JoinReply> };
+  assert.match(joined(await old.emitWithAck('createRoom')).room.players[0]?.name ?? '', /^[A-Za-z]+\d{2}$/);
+});
+
 test('guessing codes is cut off, for that address only', async () => {
   const guesser = await connect('10.0.0.3');
   let last: JoinReply | undefined;
   for (let i = 0; i < 40; i++) {
-    last = await guesser.emitWithAck('joinRoom', { code: String(i).padStart(6, '0') });
+    last = await guesser.emitWithAck('joinRoom', {
+      code: String(i).padStart(6, '0'), profile: makeProfile(),
+    });
   }
   assert.deepEqual(last, { ok: false, error: 'slow-down' });
   const { code } = await pair();

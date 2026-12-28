@@ -1,5 +1,7 @@
-import Phaser from 'phaser';
+import type Phaser from 'phaser';
 import { NET, WORLD_WIDTH } from '@kite-gully/shared';
+import { numberPad } from './numberPad.ts';
+import type { PadKey } from './numberPad.ts';
 import { session } from './session.ts';
 import type { JoinProblem } from './session.ts';
 import { COLORS, TITLE_FONT } from './theme.ts';
@@ -62,26 +64,18 @@ export class FriendsScene extends WorldScene {
       return digit;
     });
 
-    ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'CLEAR', '0', 'DELETE'].forEach((key, i) => {
-      this.world.add(
-        button(this, 262, key, COLORS.softBlue, () => this.press(key), 130, key.length > 1 ? 44 : 64)
-          .setPosition(CENTRE + ((i % 3) - 1) * 287, 890 + Math.floor(i / 3) * 172),
-      );
-    });
+    this.world.add(numberPad(this, (key) => this.press(key)).setPosition(CENTRE, 890));
 
     this.message = new Pill(this, 900, 76, COLORS.white, SAFETY_TIP);
     this.world.add(this.message.root.setPosition(CENTRE, 1800));
-
-    const type = (event: KeyboardEvent) => {
-      if (/^\d$/.test(event.key)) this.press(event.key);
-      else if (event.key === 'Backspace') this.press('DELETE');
-      else if (event.key === 'Enter') this.join();
-    };
-    this.input.keyboard?.on(Phaser.Input.Keyboard.Events.ANY_KEY_DOWN, type);
   }
 
-  private press(key: string): void {
+  private press(key: PadKey): void {
     if (this.busy) return;
+    if (key === 'ENTER') {
+      this.join();
+      return;
+    }
     if (key === 'CLEAR') this.code = '';
     else if (key === 'DELETE') this.code = this.code.slice(0, -1);
     else if (this.code.length < NET.codeLength) this.code += key;

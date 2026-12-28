@@ -2,7 +2,8 @@ import {
   isFlying, mirrorSetup, mirrorSnapshot, NET, SIM_DT, SIM_HZ, stepControl, unpackState, wrapAngle,
 } from '@kite-gully/shared';
 import type {
-  Control, KiteState, MatchEvent, MatchStart, MatchState, PlayerSetup, PlayerState, Snapshot,
+  Control, KiteState, MatchEvent, MatchStart, MatchState, PlayerSetup, PlayerState, Profile,
+  Snapshot,
 } from '@kite-gully/shared';
 import { blend } from './driver.ts';
 import type { KitePose, MatchDriver } from './driver.ts';
@@ -41,7 +42,7 @@ interface Moment {
  */
 export class OnlineMatch implements MatchDriver {
   readonly me: string;
-  readonly names: Record<string, string> = {};
+  readonly profiles: Record<string, Profile> = {};
   readonly online = true;
   state: MatchState;
 
@@ -68,7 +69,9 @@ export class OnlineMatch implements MatchDriver {
     this.send = send;
     this.mirrored = start.players.find((p) => p.id === start.you)?.spin === -1;
     this.setups = start.players.map((p) => (this.mirrored ? mirrorSetup(p) : p));
-    for (const { id, name } of start.players) this.names[id] = id === start.you ? 'You' : name;
+    for (const { id, name, flyer, kite } of start.players) {
+      this.profiles[id] = { name: id === start.you ? 'You' : name, flyer, kite };
+    }
 
     this.totalTicks = start.snapshot.ticksLeft;
     this.state = unpackState(this.setups, this.orient(start.snapshot));

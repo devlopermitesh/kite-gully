@@ -1,13 +1,12 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import type { Socket } from 'socket.io';
 import {
-  createBot, createMatch, NET, packPlayer, LEFT_SEAT, RIGHT_SEAT, SIM_DT, stepBot, stepMatch,
+  createBot, createMatch, EMOTE_GAP, makeProfile, NET, packPlayer, LEFT_SEAT, RIGHT_SEAT, SIM_DT, stepBot, stepMatch,
 } from '@kite-gully/shared';
 import type {
-  BotState, ClientToServerEvents, KiteInput, MatchEvent, MatchState, MatchStart, PlayerSetup, RoomView,
+  BotState, ClientToServerEvents, KiteInput, MatchEvent, MatchState, MatchStart, PlayerSetup, Profile, RoomView,
   ServerToClientEvents, Snapshot,
 } from '@kite-gully/shared';
-import { makeNickname } from './names.ts';
 
 export type GameSocket = Socket<ClientToServerEvents, ServerToClientEvents>;
 
@@ -22,7 +21,7 @@ const MAX_CATCH_UP = 0.25;
 
 export interface Member {
   readonly setup: PlayerSetup;
-  readonly name: string;
+  readonly profile: Profile;
   readonly token: string;
   socket: GameSocket | null;
   ready: boolean;
@@ -32,6 +31,7 @@ export interface Member {
   /** Set while a bot is flying for a player who dropped out. */
   bot: BotState | null;
   graceTimer: NodeJS.Timeout | null;
+  lastEmote: number;
 }
 
 export interface RoomOptions {
@@ -75,7 +75,7 @@ export class Room {
       phase: this.playing ? 'playing' : 'lobby',
       players: this.members.map((m) => ({
         id: m.setup.id,
-        name: m.name,
+        ...m.profile,
         team: m.setup.team,
         ready: m.ready,
         connected: m.socket !== null,
@@ -84,12 +84,17 @@ export class Room {
   }
 
   /** Seats a new player. The caller checks `full` and `playing` first. */
-  add(socket: GameSocket): Member {
+  add(socket: GameSocket, wanted: Profile | null): Member {
     const setup = SEATS.find((seat) => !this.members.some((m) => m.setup.id === seat.id));
     if (!setup) throw new Error('Room is full');
+    // Two friends can roll the same nickname; the second gets a new one.
+    let profile = wanted ?? makeProfile();
+    while (this.members.some((m) => m.profile.name === profile.name)) {
+      profile = { ...profile, name: makeProfile().name };
+    }
     const member: Member = {
       setup,
-      name: makeNickname(this.members.map((m) => m.name)),
+      profile,
       token: randomBytes(16).toString('hex'),
       socket,
       ready: false,
@@ -98,6 +103,7 @@ export class Room {
       ackAge: 0,
       bot: null,
       graceTimer: null,
+      lastEmote: 0,
     };
     this.members.push(member);
     this.members.sort((a, b) => a.setup.id.localeCompare(b.setup.id));
@@ -139,6 +145,13 @@ export class Room {
     member.hold = hold;
     member.ack++;
     member.ackAge = 0;
+  }
+
+  emote(member: Member, emote: number): void {
+    const now = Date.now();
+    if (now - member.lastEmote < EMOTE_GAP * 1000) return;
+    member.lastEmote = now;
+    for (const { socket } of this.members) socket?.emit('emote', { from: member.setup.id, emote });
   }
 
   /** The connection dropped; the seat is kept for a while. */
@@ -269,7 +282,7 @@ export class Room {
   private startFor(member: Member, match: MatchState): MatchStart {
     return {
       you: member.setup.id,
-      players: this.members.map((m) => ({ ...m.setup, name: m.name })),
+      players: this.members.map((m) => ({ ...m.setup, ...m.profile })),
       snapshot: {
         players: match.players.map(packPlayer),
         pechs: match.pechs,

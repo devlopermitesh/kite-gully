@@ -6,6 +6,12 @@ import { label, panel, pauseButton, Pill } from './ui.ts';
 
 const BAR_WIDTH = 560;
 
+/** Coaches the pull-and-rest rhythm during a pech. */
+export function pechHint(me: PlayerState): string {
+  if (me.hold) return me.grip > 0.25 ? 'Pulling!' : 'Let go!';
+  return me.grip > 0.85 ? 'Pull now!' : 'Rest...';
+}
+
 /** Score, clock and pause along the top; string strength and hints below. */
 export class Hud {
   /** Follows the top of the screen, below any camera cut-out. */

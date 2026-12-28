@@ -8,7 +8,7 @@ import type {
 } from '@kite-gully/shared';
 import { Room } from './room.ts';
 import type { GameSocket, Member } from './room.ts';
-import { isReply, readCode, readFlag, readToken } from './validate.ts';
+import { isReply, readCode, readEmote, readFlag, readProfileIn, readToken } from './validate.ts';
 
 const MAX_ROOMS = 2000;
 const IDLE_ROOM_MS = 15 * 60_000;
@@ -98,7 +98,9 @@ export async function startServer(options: ServerOptions): Promise<GameServer> {
     };
     const blocked = (): boolean => (misses.get(address) ?? 0) >= MAX_MISSES;
 
-    socket.on('createRoom', (reply: unknown) => {
+    // The first test app sends only a callback here, with no profile.
+    socket.on('createRoom', (...args: unknown[]) => {
+      const reply = args.at(-1);
       if (!isReply(reply)) return;
       if (rooms.size >= MAX_ROOMS) return reply(fail('busy'));
       leave();
@@ -108,7 +110,7 @@ export async function startServer(options: ServerOptions): Promise<GameServer> {
         onEmpty: (empty) => rooms.delete(empty.code),
       });
       rooms.set(room.code, room);
-      sit(room, room.add(socket), reply);
+      sit(room, room.add(socket, readProfileIn(args[0])), reply);
     });
 
     socket.on('joinRoom', (request: unknown, reply: unknown) => {
@@ -122,7 +124,7 @@ export async function startServer(options: ServerOptions): Promise<GameServer> {
       if (room.playing) return reply(fail('playing'));
       if (room.full) return reply(fail('full'));
       leave();
-      sit(room, room.add(socket), reply);
+      sit(room, room.add(socket, readProfileIn(request)), reply);
     });
 
     socket.on('rejoinRoom', (request: unknown, reply: unknown) => {
@@ -147,6 +149,11 @@ export async function startServer(options: ServerOptions): Promise<GameServer> {
     socket.on('input', (request: unknown) => {
       const hold = readFlag(request, 'hold');
       if (seat && hold !== null) seat.room.setHold(seat.member, hold);
+    });
+
+    socket.on('emote', (request: unknown) => {
+      const emote = readEmote(request);
+      if (seat && emote !== null) seat.room.emote(seat.member, emote);
     });
 
     socket.on('disconnect', () => {

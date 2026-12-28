@@ -1,8 +1,9 @@
-import type Phaser from 'phaser';
 import lapetUrl from '../../assets/audio/AyeLapet.mp3';
 import dheelUrl from '../../assets/audio/dhildedhil.mp3';
 import musicUrl from '../../assets/audio/gamebackgroundaudio.mp3';
 import kaiPoCheUrl from '../../assets/audio/kaipocheaudio.mp3';
+import type Phaser from 'phaser';
+import { save } from './save.ts';
 
 export type Shout = 'lapet' | 'dheel' | 'kai-po-che';
 
@@ -15,8 +16,18 @@ export function loadSounds(scene: Phaser.Scene): void {
 
 /** The Sound Manager outlives scenes, so reuse the track if it exists. */
 export function startMusic(scene: Phaser.Scene): void {
+  if (!save.music) return;
   const music = scene.sound.get('music') ?? scene.sound.add('music', { loop: true, volume: 0.3 });
   if (!music.isPlaying) music.play();
+}
+
+export function stopMusic(scene: Phaser.Scene): void {
+  scene.sound.get('music')?.stop();
+}
+
+/** Shakes the phone, where it can. */
+export function buzz(milliseconds: number): void {
+  if (save.vibration) navigator.vibrate?.(milliseconds);
 }
 
 export class Shouts {
@@ -32,6 +43,6 @@ export class Shouts {
     const now = this.scene.time.now;
     if (shout === 'dheel' && now < this.quietUntil) return;
     this.quietUntil = now + 6000;
-    this.scene.sound.play(shout, { volume: 0.9 });
+    if (save.sounds) this.scene.sound.play(shout, { volume: 0.9 });
   }
 }

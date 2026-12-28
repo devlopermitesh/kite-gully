@@ -15,10 +15,14 @@ export abstract class WorldScene extends Phaser.Scene {
   protected world!: Phaser.GameObjects.Container;
   /** Same scale, but follows the top of the screen below any cut-out. */
   protected top!: Phaser.GameObjects.Container;
+  /** What the header arrow and Android's back button do; null leaves the app. */
+  protected onBack: (() => void) | null = null;
   private backdrop!: Phaser.GameObjects.Image;
   private wall!: Phaser.GameObjects.Graphics;
 
   protected buildWorld(art: 'rooftops' | 'rooftops-blur'): void {
+    // Scene objects are reused, so forget the last visit.
+    this.onBack = null;
     // Fills the sides on screens wider than the play area.
     this.backdrop = this.add.image(0, 0, art).setAlpha(0.45);
     this.wall = this.add.graphics();
@@ -39,7 +43,14 @@ export abstract class WorldScene extends Phaser.Scene {
     });
   }
 
+  /** Returns false when there is nowhere to go back to. */
+  goBack(): boolean {
+    this.onBack?.();
+    return this.onBack !== null;
+  }
+
   protected addHeader(text: string, onBack: () => void): void {
+    this.onBack = onBack;
     const width = text.length * 26 + 90;
     const heading = new Pill(this, width, 84, COLORS.white, text);
     this.top.add([

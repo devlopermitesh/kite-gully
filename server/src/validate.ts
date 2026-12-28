@@ -1,4 +1,4 @@
-import { NET } from '@kite-gully/shared';
+import { EMOTES, NET, readProfile } from '@kite-gully/shared';
 
 /** Everything from a socket is untrusted, whatever its declared type says. */
 const field = (value: unknown, key: string): unknown =>
@@ -20,6 +20,13 @@ export function readToken(value: unknown): string | null {
 export function readFlag(value: unknown, key: 'hold' | 'ready'): boolean | null {
   const flag = field(value, key);
   return typeof flag === 'boolean' ? flag : null;
+}
+
+export const readProfileIn = (value: unknown) => readProfile(field(value, 'profile'));
+
+export function readEmote(value: unknown): number | null {
+  const emote = field(value, 'emote');
+  return typeof emote === 'number' && emote in EMOTES ? emote : null;
 }
 
 export function isReply(value: unknown): value is (result: unknown) => void {
