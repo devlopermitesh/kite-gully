@@ -82,6 +82,7 @@ shared/   types, constants, movement and pech rules
 ## 10. Commands
 - `npm run dev`: run in a browser. `npm run dev:server`: run the game server on port 3001 beside it. `npm test`, `npm run typecheck`, `npm run build`: checks.
 - `npm run android:apk`: build the debug APK. Needs `JAVA_HOME` set to a full JDK 21, such as Android Studio's `/opt/android-studio/jbr`.
-- `npm start`: run the server in production. Set `PORT`, and `TRUST_PROXY=1` behind a hosting proxy.
+- `npm start`: run the server in production. Set `PORT`, and `TRUST_PROXY=1` behind a proxy that sets `X-Real-IP`.
+- Hosting: Railway project `kite-gully`, service `game-server`, Singapore. Deploy with `railway up --service game-server`. Keep it at one replica, because rooms live in memory, and expect a deploy to end running matches.
 - `VITE_SERVER_URL=https://...`: set when building to turn on online play. Without it, release builds hide it. Leave it unset in public builds until parent permission exists.
 - Phaser 4 skills are in `.claude/skills/`. Read `phaser4-core` before writing Phaser code; many Phaser 3 APIs are gone.

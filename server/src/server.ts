@@ -19,7 +19,7 @@ const MAX_MESSAGES_PER_SECOND = 100;
 
 export interface ServerOptions {
   port: number;
-  /** Set when a hosting proxy adds the player's address to X-Forwarded-For. */
+  /** Set behind a proxy that puts the player's address in X-Real-IP, as Railway does. */
   trustProxy?: boolean;
   graceSeconds?: number;
   matchSeconds?: number;
@@ -58,12 +58,8 @@ export async function startServer(options: ServerOptions): Promise<GameServer> {
   }
 
   function addressOf(socket: GameSocket): string {
-    const forwarded = socket.handshake.headers['x-forwarded-for'];
-    if (options.trustProxy && typeof forwarded === 'string') {
-      // The proxy appends the real address last; earlier ones can be forged.
-      return forwarded.split(',').at(-1)?.trim() ?? socket.handshake.address;
-    }
-    return socket.handshake.address;
+    const real = socket.handshake.headers['x-real-ip'];
+    return options.trustProxy && typeof real === 'string' ? real : socket.handshake.address;
   }
 
   io.on('connection', (socket) => {

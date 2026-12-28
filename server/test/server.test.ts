@@ -26,7 +26,7 @@ after(async () => {
 async function connect(address = '10.0.0.1'): Promise<Client> {
   const client: Client = io(`http://127.0.0.1:${server.port}`, {
     transports: ['websocket'], forceNew: true, reconnection: false,
-    extraHeaders: { 'x-forwarded-for': address },
+    extraHeaders: { 'x-real-ip': address },
   });
   clients.push(client);
   await new Promise<void>((resolve, reject) => {
