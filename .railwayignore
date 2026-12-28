@@ -1,0 +1,9 @@
+**
+!package.json
+!package-lock.json
+!client/package.json
+!shared/package.json
+!shared/src
+!server/package.json
+!server/src
+!Dockerfile

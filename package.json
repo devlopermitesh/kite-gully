@@ -1,0 +1,27 @@
+{
+  "name": "kite-gully",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "client",
+    "shared",
+    "server"
+  ],
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "typescript": "^7.1.2"
+  },
+  "scripts": {
+    "dev": "vite client",
+    "typecheck": "tsc && tsc -p server",
+    "test": "node --test shared/test/*.test.ts server/test/*.test.ts client/test/*.test.ts",
+    "build": "npm run typecheck && vite build client",
+    "android:sync": "npm run build && cd client && cap sync android",
+    "android:apk": "npm run android:sync && cd client/android && ./gradlew assembleDebug",
+    "start": "node server/src/index.ts",
+    "dev:server": "node --watch server/src/index.ts"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}
