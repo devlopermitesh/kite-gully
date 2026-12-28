@@ -30,6 +30,10 @@ These are white-background artwork sheets for agent reference. Each contains mul
 
 Use these as design references. They are complete screen captures, not isolated UI components or transparent production art. Avoid using a full screenshot as the background under a recreated, interactive screen. Crop or reuse a section only when that is intentional and visually appropriate.
 
+## App icon
+
+`images/app-icon-512.png` is the app icon at Play Store size. The Android launcher files in `client/android/app/src/main/res/mipmap-*` come from the same artwork.
+
 ## Visual language
 
 - **Mood:** sunny, energetic, welcoming, kid-friendly. The setting is a colorful Indian neighborhood viewed from rooftops, with kites high in a bright sky.
