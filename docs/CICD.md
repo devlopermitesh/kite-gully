@@ -2,9 +2,9 @@
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs for pushes to `main`, pull requests targeting `main`, and as a reusable workflow in the Android release pipeline. It installs the npm workspaces with `npm ci`, then runs typecheck, lint, tests, and build. The root build runs typecheck first and then builds the Vite client; `shared` is consumed from TypeScript source and has no separate build output.
+`.github/workflows/ci.yml` runs for pushes to `main`, pull requests targeting `main`, and as a reusable workflow in the Android release pipeline. It installs the npm workspaces with `npm ci`, then runs typecheck, Oxlint, tests, and build. Oxlint checks TypeScript source and tests in all three workspaces plus the Vite config. The root build runs typecheck first and then builds the Vite client; `shared` is consumed from TypeScript source and has no separate build output.
 
-Lint tooling is not currently configured in this repository. The workflow reports this and fails the lint check instead of claiming success. A suitable next step is ESLint with `typescript-eslint` and a root `npm run lint` script covering `client`, `server`, and `shared`. This requires adding development dependencies, so no lint dependency was added as part of this setup. CI and Android release runs will remain blocked until lint tooling is configured.
+Oxlint was selected because the current project TypeScript version is newer than the version range accepted by `typescript-eslint`. It parses TypeScript directly and keeps the existing TypeScript compiler version unchanged.
 
 ## GitHub configuration
 
@@ -38,7 +38,7 @@ The Gradle version defaults are `versionCode 2` and `versionName 1.1` for local 
 ## First release run
 
 1. Add the secrets and variables above. For a bundle-only run, `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` can be omitted.
-2. Ensure the lint check is configured and the `main` CI workflow succeeds. Until lint is configured, CI intentionally fails and the release workflow stops before Android packaging.
+2. Confirm the `main` CI workflow succeeds, including the real Oxlint step.
 3. In GitHub, open **Actions → Android release → Run workflow**, select `main`, and enter a new version name and unused version code.
 4. Keep **upload_to_play** disabled to create and inspect an AAB artifact first. Set release notes if you intend to upload in the same run.
 5. For Play upload, select `internal` or `alpha`, enable **upload_to_play**, and ensure the service account secret is present. The workflow uploads to the chosen testing track.

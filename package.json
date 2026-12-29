@@ -9,10 +9,12 @@
   ],
   "devDependencies": {
     "@types/node": "^24.19.5",
+    "oxlint": "^1.100.0",
     "typescript": "^7.1.2"
   },
   "scripts": {
     "dev": "vite client",
+    "lint": "oxlint client/src client/test server/src server/test shared/src shared/test client/vite.config.ts",
     "typecheck": "tsc && tsc -p server",
     "test": "node --test shared/test/*.test.ts server/test/*.test.ts client/test/*.test.ts",
     "build": "npm run typecheck && vite build client",

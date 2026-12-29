@@ -33,22 +33,13 @@ jobs:
         run: npm run typecheck
 
       - name: Lint
-        id: lint
-        continue-on-error: true
-        run: |
-          echo "Lint is not configured: no workspace has a lint script or lint tooling." >&2
-          echo "Add an approved linter and npm run lint script before enabling a lint check." >&2
-          exit 1
+        run: npm run lint
 
       - name: Test
         run: npm test
 
       - name: Build
         run: npm run build
-
-      - name: Fail clearly until lint tooling is configured
-        if: always() && steps.lint.outcome == 'failure'
-        run: exit 1
 
   discord-report:
     name: Discord CI report
