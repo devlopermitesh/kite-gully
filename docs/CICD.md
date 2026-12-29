@@ -33,7 +33,7 @@ Create the upload keystore and service account outside this repository. Store th
 
 The Android release workflow is manual and accepts runs only from `main`. It runs the reusable CI workflow first. Then it builds the web client with `VITE_SERVER_URL`, syncs Capacitor, builds a signed release AAB with JDK 21, and compares the AAB certificate SHA-256 with `ANDROID_UPLOAD_CERT_SHA256`. The decoded keystore exists only in the runner temporary directory during the build and is deleted when that step ends. The AAB artifact is retained for seven days. Play upload is optional and uses the selected `internal` or `alpha` testing track; alpha is closed testing.
 
-The Gradle version defaults remain `versionCode 1` and `versionName 1.0` for local builds. CI passes release values through `-PversionCode` and `-PversionName`. Android version codes must be positive, unique, and greater than every previously uploaded code.
+The Gradle version defaults are `versionCode 2` and `versionName 1.1` for local builds. CI passes release values through `-PversionCode` and `-PversionName`. Android version codes must be positive, unique, and greater than every previously uploaded code.
 
 ## First release run
 

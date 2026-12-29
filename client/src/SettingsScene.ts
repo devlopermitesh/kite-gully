@@ -9,7 +9,7 @@ import { WorldScene } from './WorldScene.ts';
 
 const CENTRE = WORLD_WIDTH / 2;
 const ROW = { width: 836, height: 126, gap: 152 };
-const VERSION = '1.0';
+const VERSION = '1.1';
 
 interface Row {
   name: string;
