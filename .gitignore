@@ -4,3 +4,10 @@ dist/
 .DS_Store
 .env
 .env.*
+*.jks
+*.keystore
+*service-account*.json
+*service_account*.json
+*serviceAccount*.json
+*serviceaccount*.json
+google-services.json

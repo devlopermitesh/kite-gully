@@ -1,0 +1,109 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Workspace checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js from project engine
+        uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
+        with:
+          node-version-file: package.json
+          package-manager-cache: false
+
+      - name: Install workspaces
+        run: npm ci
+
+      - name: Typecheck all configured workspaces
+        run: npm run typecheck
+
+      - name: Lint
+        id: lint
+        continue-on-error: true
+        run: |
+          echo "Lint is not configured: no workspace has a lint script or lint tooling." >&2
+          echo "Add an approved linter and npm run lint script before enabling a lint check." >&2
+          exit 1
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Fail clearly until lint tooling is configured
+        if: always() && steps.lint.outcome == 'failure'
+        run: exit 1
+
+  discord-report:
+    name: Discord CI report
+    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [checks]
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Post CI result to Discord
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          REPOSITORY: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+          COMMIT_SHA: ${{ github.sha }}
+          ACTOR: ${{ github.actor }}
+          WORKFLOW: ${{ github.workflow }}
+          CHECKS_STATUS: ${{ needs.checks.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          node --input-type=module <<'NODE'
+          const webhook = process.env.DISCORD_WEBHOOK_URL;
+          if (!webhook) {
+            console.log('DISCORD_WEBHOOK_URL is not configured; skipping Discord report.');
+            process.exit(0);
+          }
+          const jobs = `Workspace checks: ${process.env.CHECKS_STATUS}\nLint: not configured (CI fails until lint tooling is selected)`;
+          const status = process.env.CHECKS_STATUS;
+          const color = status === 'success' ? 0x2ecc71 : status === 'failure' ? 0xe74c3c : 0x95a5a6;
+          const payload = {
+            allowed_mentions: { parse: [] },
+            embeds: [{
+              title: `CI ${status}`,
+              color,
+              fields: [
+                { name: 'Repository', value: process.env.REPOSITORY, inline: true },
+                { name: 'Branch', value: process.env.BRANCH, inline: true },
+                { name: 'Commit', value: process.env.COMMIT_SHA.slice(0, 7), inline: true },
+                { name: 'Actor', value: process.env.ACTOR, inline: true },
+                { name: 'Workflow', value: process.env.WORKFLOW, inline: true },
+                { name: 'Version', value: 'N/A (CI only)', inline: true },
+                { name: 'Track', value: 'N/A (CI only)', inline: true },
+                { name: 'Job status', value: jobs },
+                { name: 'Run', value: `[Open workflow run](${process.env.RUN_URL})` },
+              ],
+              timestamp: new Date().toISOString(),
+            }],
+          };
+          try {
+            const response = await fetch(webhook, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify(payload),
+            });
+            if (!response.ok) console.error(`Discord returned HTTP ${response.status}; pipeline will continue.`);
+          } catch (error) {
+            console.error(`Discord report failed; pipeline will continue: ${error.message}`);
+          }
+          NODE

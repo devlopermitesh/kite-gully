@@ -1,0 +1,235 @@
+name: Android release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: Android version name (for example 1.2.0)
+        required: true
+        type: string
+      version_code:
+        description: Positive integer, greater than the last Play upload
+        required: true
+        type: number
+      upload_to_play:
+        description: Upload the signed bundle to Google Play
+        required: true
+        default: false
+        type: boolean
+      track:
+        description: Google Play testing track
+        required: true
+        default: internal
+        type: choice
+        options: [internal, alpha]
+      release_notes:
+        description: English release notes for Google Play
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  main-branch:
+    name: Check release branch
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Require main branch
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$REF" != "refs/heads/main" ]; then
+            echo "Android releases can only run from the main branch (selected ref: $REF)." >&2
+            exit 1
+          fi
+
+  ci:
+    name: Run CI
+    needs: [main-branch]
+    uses: ./.github/workflows/ci.yml
+
+  android:
+    name: Build and sign Android bundle
+    needs: [main-branch, ci]
+    if: needs.main-branch.result == 'success' && needs.ci.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js from project engine
+        uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
+        with:
+          node-version-file: package.json
+          package-manager-cache: false
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@03ad4de0992f5dab5e18fcb136590ce7c4a0ac95 # v5.6.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Validate release inputs
+        env:
+          VERSION_NAME: ${{ inputs.version_name }}
+          VERSION_CODE: ${{ inputs.version_code }}
+        run: |
+          if [ -z "$VERSION_NAME" ] || [[ ! "$VERSION_CODE" =~ ^[1-9][0-9]*$ ]] || [ "$VERSION_CODE" -gt 2100000000 ]; then
+            echo "version_name must be non-empty and version_code must be an integer from 1 through 2100000000." >&2
+            exit 1
+          fi
+
+      - name: Install workspaces
+        run: npm ci
+
+      - name: Build web app and sync Capacitor Android project
+        env:
+          VITE_SERVER_URL: ${{ vars.VITE_SERVER_URL }}
+        run: |
+          npm run build
+          cd client
+          npx cap sync android
+
+      - name: Build signed release AAB
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          EXPECTED_CERT_SHA256: ${{ vars.ANDROID_UPLOAD_CERT_SHA256 }}
+          VERSION_NAME: ${{ inputs.version_name }}
+          VERSION_CODE: ${{ inputs.version_code }}
+        working-directory: client/android
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "Required GitHub secret $name is missing." >&2
+              exit 1
+            fi
+          done
+          if [ -z "$EXPECTED_CERT_SHA256" ]; then
+            echo "Required GitHub variable ANDROID_UPLOAD_CERT_SHA256 is missing." >&2
+            exit 1
+          fi
+          KEYSTORE_FILE="$RUNNER_TEMP/gully-kite-release-$$.jks"
+          trap 'rm -f "$KEYSTORE_FILE"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+          chmod 600 "$KEYSTORE_FILE"
+          export ANDROID_KEYSTORE_FILE="$KEYSTORE_FILE"
+          ./gradlew bundleRelease -PversionCode="$VERSION_CODE" -PversionName="$VERSION_NAME" --no-daemon
+          AAB="app/build/outputs/bundle/release/app-release.aab"
+          if [ ! -f "$AAB" ]; then
+            echo "Gradle did not create $AAB." >&2
+            exit 1
+          fi
+          ACTUAL_CERT_SHA256="$(keytool -printcert -jarfile "$AAB" | awk -F': ' '/SHA256:/{print $2; exit}' | tr -d ' :\r\n' | tr '[:lower:]' '[:upper:]')"
+          NORMALIZED_EXPECTED="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr -d ' :\r\n' | tr '[:lower:]' '[:upper:]')"
+          if [ -z "$ACTUAL_CERT_SHA256" ] || [ "$ACTUAL_CERT_SHA256" != "$NORMALIZED_EXPECTED" ]; then
+            echo "AAB signing certificate SHA-256 does not match ANDROID_UPLOAD_CERT_SHA256." >&2
+            exit 1
+          fi
+          echo "AAB signature verified against ANDROID_UPLOAD_CERT_SHA256."
+
+      - name: Upload AAB artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: kite-gully-android-${{ inputs.version_name }}-${{ inputs.version_code }}
+          path: client/android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Prepare Google Play release notes
+        if: inputs.upload_to_play
+        env:
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+        run: |
+          mkdir -p distribution/whatsnew
+          printf '%s' "$RELEASE_NOTES" > distribution/whatsnew/whatsnew-en-US
+
+      - name: Require Google Play service account secret
+        if: inputs.upload_to_play
+        env:
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -z "$GOOGLE_PLAY_SERVICE_ACCOUNT_JSON" ]; then
+            echo "Google Play upload was requested, but secret GOOGLE_PLAY_SERVICE_ACCOUNT_JSON is missing." >&2
+            exit 1
+          fi
+
+      - name: Upload to Google Play
+        if: inputs.upload_to_play
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: ${{ vars.ANDROID_PACKAGE_NAME || 'com.kitegully.app' }}
+          releaseFiles: client/android/app/build/outputs/bundle/release/app-release.aab
+          tracks: ${{ inputs.track }}
+          status: completed
+          releaseName: ${{ inputs.version_name }}
+          whatsNewDirectory: distribution/whatsnew
+
+  discord-report:
+    name: Discord release report
+    if: always()
+    needs: [main-branch, ci, android]
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Post release result to Discord
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          REPOSITORY: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+          COMMIT_SHA: ${{ github.sha }}
+          ACTOR: ${{ github.actor }}
+          WORKFLOW: ${{ github.workflow }}
+          PREFLIGHT_STATUS: ${{ needs.main-branch.result }}
+          CI_STATUS: ${{ needs.ci.result }}
+          ANDROID_STATUS: ${{ needs.android.result }}
+          VERSION_NAME: ${{ inputs.version_name }}
+          VERSION_CODE: ${{ inputs.version_code }}
+          TRACK: ${{ inputs.track }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          node --input-type=module <<'NODE'
+          const webhook = process.env.DISCORD_WEBHOOK_URL;
+          if (!webhook) {
+            console.log('DISCORD_WEBHOOK_URL is not configured; skipping Discord report.');
+            process.exit(0);
+          }
+          const statuses = {
+            'Main branch check': process.env.PREFLIGHT_STATUS,
+            'CI': process.env.CI_STATUS,
+            'Android build and Play upload': process.env.ANDROID_STATUS,
+          };
+          const values = Object.values(statuses);
+          const status = values.includes('failure') ? 'failure' : values.includes('cancelled') ? 'cancelled' : values.every((value) => value === 'success') ? 'success' : 'skipped';
+          const color = status === 'success' ? 0x2ecc71 : status === 'failure' ? 0xe74c3c : 0x95a5a6;
+          const fields = [
+            { name: 'Repository', value: process.env.REPOSITORY, inline: true },
+            { name: 'Branch', value: process.env.BRANCH, inline: true },
+            { name: 'Commit', value: process.env.COMMIT_SHA.slice(0, 7), inline: true },
+            { name: 'Actor', value: process.env.ACTOR, inline: true },
+            { name: 'Workflow', value: process.env.WORKFLOW, inline: true },
+            { name: 'Version', value: `${process.env.VERSION_NAME} (${process.env.VERSION_CODE})`, inline: true },
+            { name: 'Track', value: process.env.TRACK || 'not uploaded', inline: true },
+            { name: 'Job status', value: Object.entries(statuses).map(([name, result]) => `${name}: ${result}`).join('\n') },
+            { name: 'Run', value: `[Open workflow run](${process.env.RUN_URL})` },
+          ];
+          const payload = { allowed_mentions: { parse: [] }, embeds: [{ title: `Android release ${status}`, color, fields, timestamp: new Date().toISOString() }] };
+          try {
+            const response = await fetch(webhook, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
+            if (!response.ok) console.error(`Discord returned HTTP ${response.status}; pipeline will continue.`);
+          } catch (error) {
+            console.error(`Discord report failed; pipeline will continue: ${error.message}`);
+          }
+          NODE
