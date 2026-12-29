@@ -1,0 +1,9 @@
+/.claude
+/assets
+/client/*
+!/client/package.json
+/server/test
+/shared/test
+/AGENTS.md
+/skills-lock.json
+node_modules
